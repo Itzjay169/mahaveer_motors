@@ -1,0 +1,306 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { requireAuth } from "@/lib/api-guard";
+import { getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib/security";
+import { slugify } from "@/lib/format";
+import { z } from "zod";
+
+export async function GET(req: NextRequest) {
+  const guard = await requireAuth(req, { staffOnly: true });
+  if (guard instanceof NextResponse) return guard;
+
+  const db = getDb();
+  const settingsRows = db
+    .prepare("SELECT key, value_json FROM site_settings")
+    .all() as { key: string; value_json: string }[];
+  const settings: Record<string, unknown> = {};
+  for (const row of settingsRows) {
+    try {
+      settings[row.key] = JSON.parse(row.value_json);
+    } catch {
+      settings[row.key] = {};
+    }
+  }
+
+  return NextResponse.json(
+    {
+      settings,
+      banners: db.prepare("SELECT * FROM banners ORDER BY sort_order ASC, id DESC").all(),
+      offers: db.prepare("SELECT * FROM offers ORDER BY id DESC").all(),
+      categories: db.prepare("SELECT * FROM categories ORDER BY sort_order ASC, id ASC").all(),
+      gallery: db.prepare("SELECT * FROM gallery_items ORDER BY id DESC").all(),
+    },
+    { headers: guard.headers }
+  );
+}
+
+const createContentSchema = z.discriminatedUnion("section", [
+  z.object({
+    section: z.literal("banner"),
+    title: z.string().trim().min(2).max(160),
+    subtitle: z.string().trim().max(400).default(""),
+    highlightBadge: z.string().trim().max(60).default("MAHAVEER CERTIFIED"),
+    ctaText: z.string().trim().max(50).default("Explore Cars"),
+    ctaLink: z.string().trim().max(200).default("/cars"),
+    imageUrl: z.string().trim().max(300).default("/images/cars/fortuner.jpg"),
+  }),
+  z.object({
+    section: z.literal("offer"),
+    title: z.string().trim().min(2).max(160),
+    subtitle: z.string().trim().max(400).default(""),
+    badgeText: z.string().trim().max(40).default("HOT DEAL"),
+    discountLabel: z.string().trim().max(60).default(""),
+    imageUrl: z.string().trim().max(300).default("/images/cars/fortuner.jpg"),
+    ctaText: z.string().trim().max(50).default("Claim Offer"),
+    ctaLink: z.string().trim().max(200).default("/offers"),
+    showAsPopup: z.boolean().default(false),
+    validUntil: z.string().trim().max(30).default("2026-12-31"),
+  }),
+  z.object({
+    section: z.literal("category"),
+    name: z.string().trim().min(2).max(60),
+    description: z.string().trim().max(200).default(""),
+    icon: z.string().trim().max(40).default("Car"),
+  }),
+  z.object({
+    section: z.literal("gallery"),
+    title: z.string().trim().min(2).max(120),
+    category: z.enum(["showroom", "car_spa", "deliveries", "workshop"]).default("showroom"),
+    imageUrl: z.string().trim().min(2).max(300),
+    caption: z.string().trim().max(300).default(""),
+  }),
+]);
+
+export async function POST(req: NextRequest) {
+  const guard = await requireAuth(req, { staffOnly: true });
+  if (guard instanceof NextResponse) return guard;
+
+  let raw: unknown;
+  try {
+    raw = await req.json();
+  } catch {
+    return jsonError("Invalid JSON", 400, guard.headers);
+  }
+  const parsed = createContentSchema.safeParse(raw);
+  if (!parsed.success) {
+    return jsonError(parsed.error.issues[0]?.message || "Validation failed", 400, guard.headers);
+  }
+  const d = parsed.data;
+  const db = getDb();
+
+  if (d.section === "banner") {
+    const res = db
+      .prepare(
+        `INSERT INTO banners (title, subtitle, highlight_badge, cta_text, cta_link, image_url, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`
+      )
+      .run(
+        sanitizePlainText(d.title),
+        sanitizePlainText(d.subtitle),
+        sanitizePlainText(d.highlightBadge),
+        sanitizePlainText(d.ctaText),
+        sanitizePlainText(d.ctaLink),
+        d.imageUrl
+      );
+    recordAuditLog({
+      actorId: guard.user.id,
+      actorEmail: guard.user.email,
+      actorRole: guard.user.role,
+      action: "BANNER_CREATED",
+      entityType: "banner",
+      entityId: Number(res.lastInsertRowid),
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  }
+
+  if (d.section === "offer") {
+    if (d.showAsPopup) {
+      db.prepare("UPDATE offers SET show_as_popup = 0").run();
+    }
+    const res = db
+      .prepare(
+        `INSERT INTO offers (title, subtitle, badge_text, discount_label, image_url, cta_text, cta_link, show_as_popup, is_active, valid_until)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+      )
+      .run(
+        sanitizePlainText(d.title),
+        sanitizePlainText(d.subtitle),
+        sanitizePlainText(d.badgeText),
+        sanitizePlainText(d.discountLabel),
+        d.imageUrl,
+        sanitizePlainText(d.ctaText),
+        sanitizePlainText(d.ctaLink),
+        d.showAsPopup ? 1 : 0,
+        sanitizePlainText(d.validUntil)
+      );
+    recordAuditLog({
+      actorId: guard.user.id,
+      actorEmail: guard.user.email,
+      actorRole: guard.user.role,
+      action: "OFFER_CREATED",
+      entityType: "offer",
+      entityId: Number(res.lastInsertRowid),
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  }
+
+  if (d.section === "category") {
+    const slug = slugify(d.name);
+    const res = db
+      .prepare(
+        `INSERT INTO categories (name, slug, icon, description, is_active) VALUES (?, ?, ?, ?, 1)`
+      )
+      .run(sanitizePlainText(d.name), slug, sanitizePlainText(d.icon), sanitizePlainText(d.description));
+    recordAuditLog({
+      actorId: guard.user.id,
+      actorEmail: guard.user.email,
+      actorRole: guard.user.role,
+      action: "CATEGORY_CREATED",
+      entityType: "category",
+      entityId: Number(res.lastInsertRowid),
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  }
+
+  const res = db
+    .prepare(
+      `INSERT INTO gallery_items (title, category, image_url, caption, is_active) VALUES (?, ?, ?, ?, 1)`
+    )
+    .run(sanitizePlainText(d.title), d.category, d.imageUrl, sanitizePlainText(d.caption));
+  recordAuditLog({
+    actorId: guard.user.id,
+    actorEmail: guard.user.email,
+    actorRole: guard.user.role,
+    action: "GALLERY_ITEM_ADDED",
+    entityType: "gallery",
+    entityId: Number(res.lastInsertRowid),
+    ipAddress: getClientIp(req),
+  });
+  return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+}
+
+export async function PATCH(req: NextRequest) {
+  const guard = await requireAuth(req, { staffOnly: true });
+  if (guard instanceof NextResponse) return guard;
+
+  let body: {
+    section?: string;
+    key?: string;
+    value?: Record<string, unknown>;
+    id?: number;
+    isActive?: boolean;
+    showAsPopup?: boolean;
+  };
+  try {
+    body = await req.json();
+  } catch {
+    return jsonError("Invalid JSON", 400, guard.headers);
+  }
+
+  const db = getDb();
+
+  if (body.section === "settings" && body.key && body.value) {
+    const allowedKeys = new Set([
+      "company_profile",
+      "about_us",
+      "whatsapp_config",
+      "social_links",
+    ]);
+    if (!allowedKeys.has(body.key)) {
+      return jsonError("Unsupported settings key", 400, guard.headers);
+    }
+    db.prepare(
+      `INSERT INTO site_settings (key, value_json, updated_at)
+       VALUES (?, ?, datetime('now'))
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`
+    ).run(body.key, JSON.stringify(body.value));
+
+    recordAuditLog({
+      actorId: guard.user.id,
+      actorEmail: guard.user.email,
+      actorRole: guard.user.role,
+      action: "SITE_SETTINGS_UPDATED",
+      entityType: "site_settings",
+      entityId: body.key,
+      ipAddress: getClientIp(req),
+    });
+
+    return NextResponse.json({ ok: true }, { headers: guard.headers });
+  }
+
+  if (body.id && body.section) {
+    const tableMap: Record<string, string> = {
+      banner: "banners",
+      offer: "offers",
+      category: "categories",
+      gallery: "gallery_items",
+    };
+    const table = tableMap[body.section];
+    if (!table) return jsonError("Invalid section", 400, guard.headers);
+
+    if (typeof body.isActive === "boolean") {
+      db.prepare(`UPDATE ${table} SET is_active = ? WHERE id = ?`).run(
+        body.isActive ? 1 : 0,
+        body.id
+      );
+    }
+    if (body.section === "offer" && typeof body.showAsPopup === "boolean") {
+      if (body.showAsPopup) db.prepare("UPDATE offers SET show_as_popup = 0").run();
+      db.prepare("UPDATE offers SET show_as_popup = ? WHERE id = ?").run(
+        body.showAsPopup ? 1 : 0,
+        body.id
+      );
+    }
+
+    recordAuditLog({
+      actorId: guard.user.id,
+      actorEmail: guard.user.email,
+      actorRole: guard.user.role,
+      action: "CONTENT_ITEM_UPDATED",
+      entityType: body.section,
+      entityId: body.id,
+      ipAddress: getClientIp(req),
+    });
+    return NextResponse.json({ ok: true }, { headers: guard.headers });
+  }
+
+  return jsonError("Invalid update payload", 400, guard.headers);
+}
+
+export async function DELETE(req: NextRequest) {
+  const guard = await requireAuth(req, { staffOnly: true });
+  if (guard instanceof NextResponse) return guard;
+
+  let body: { section?: string; id?: number };
+  try {
+    body = await req.json();
+  } catch {
+    return jsonError("Invalid JSON", 400, guard.headers);
+  }
+  const tableMap: Record<string, string> = {
+    banner: "banners",
+    offer: "offers",
+    category: "categories",
+    gallery: "gallery_items",
+  };
+  const table = body.section ? tableMap[body.section] : undefined;
+  if (!table || !body.id) return jsonError("Invalid delete request", 400, guard.headers);
+
+  const db = getDb();
+  db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(body.id);
+
+  recordAuditLog({
+    actorId: guard.user.id,
+    actorEmail: guard.user.email,
+    actorRole: guard.user.role,
+    action: "CONTENT_ITEM_DELETED",
+    entityType: body.section || "content",
+    entityId: body.id,
+    ipAddress: getClientIp(req),
+  });
+
+  return NextResponse.json({ ok: true }, { headers: guard.headers });
+}

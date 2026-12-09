@@ -1,0 +1,36 @@
+{
+  "name": "mahaveer-motors",
+  "version": "1.0.0",
+  "private": true,
+  "description": "M/S Mahaveer Motors — Cars24-style Pre-Owned Car Sale & Purchase, Re-Finance, Car Spa & Enterprise Admin Portal (Bhubaneswar)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "audit:security": "npm audit --audit-level=high"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.21",
+    "@astryxdesign/theme-neutral": "^0.7.21",
+    "@stylexjs/stylex": "^0.19.0",
+    "bcryptjs": "^3.0.2",
+    "framer-motion": "^12.4.10",
+    "jose": "^6.0.10",
+    "lucide-react": "^1.89.0",
+    "next": "^16.5.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "eslint": "^9.22.0",
+    "eslint-config-next": "^16.5.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.8.2"
+  }
+}

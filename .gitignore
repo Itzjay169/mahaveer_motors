@@ -28,10 +28,10 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (Lock #2: never commit .env files)
+# env files (keep all .env, .env.local, and .env.example private/untracked)
 .env
 .env.*
-!.env.example
+.env.example
 
 # local database & user uploads
 /data/

@@ -85,7 +85,8 @@ export async function POST(req: NextRequest) {
   const savedUrls: string[] = [];
   for (const { buffer, ext } of accepted) {
     const randomName = `${crypto.randomUUID()}.${ext}`;
-    fs.writeFileSync(path.join(uploadDir, randomName), buffer);
+    const targetPath = path.join(/*turbopackIgnore: true*/ uploadDir, randomName);
+    fs.writeFileSync(targetPath, buffer);
     savedUrls.push(`/api/uploads/${randomName}`);
   }
 

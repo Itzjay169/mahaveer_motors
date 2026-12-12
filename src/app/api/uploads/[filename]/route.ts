@@ -22,7 +22,7 @@ export async function GET(
   }
 
   const uploadDir = getUploadDir();
-  const fullPath = path.resolve(uploadDir, filename);
+  const fullPath = path.resolve(/*turbopackIgnore: true*/ uploadDir, filename);
   if (!fullPath.startsWith(path.resolve(uploadDir))) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }

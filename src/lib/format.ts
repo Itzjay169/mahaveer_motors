@@ -21,6 +21,7 @@ export function calculateMonthlyEmi(
   annualRate = 9.75,
   tenureMonths = 60
 ): number {
+  if (!Number.isFinite(tenureMonths) || tenureMonths <= 0) return 0;
   const loanAmount = Math.max(0, principalPrice * (1 - downPaymentPercent / 100));
   const monthlyRate = annualRate / 12 / 100;
   if (monthlyRate === 0) return Math.round(loanAmount / tenureMonths);
@@ -36,13 +37,36 @@ export function slugify(text: string): string {
     .slice(0, 90);
 }
 
+/**
+ * Reduce any phone input ("+91 77518 99701", "07751899701", "7751899701") to the
+ * international digits used by tel: and wa.me links. Ten-digit Indian numbers get
+ * the 91 country code; a leading trunk "0" is dropped.
+ */
+export function normalizePhoneDigits(rawPhone: string | null | undefined): string {
+  let digits = (rawPhone ?? "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+export function buildTelUrl(rawPhone: string | null | undefined): string {
+  return `tel:+${normalizePhoneDigits(rawPhone)}`;
+}
+
+/** "+91 77518 99701" style display for Indian numbers; anything else is shown as typed. */
+export function formatPhoneDisplay(rawPhone: string | null | undefined): string {
+  const digits = normalizePhoneDigits(rawPhone);
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  }
+  return (rawPhone ?? "").trim();
+}
+
 export function buildWhatsAppUrl(
   rawPhone: string,
   message: string
 ): string {
-  const digits = rawPhone.replace(/\D/g, "");
-  const normalized = digits.length === 10 ? `91${digits}` : digits;
-  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+  return `https://wa.me/${normalizePhoneDigits(rawPhone)}?text=${encodeURIComponent(message)}`;
 }
 
 export function compareSemver(a: string, b: string): number {
@@ -55,4 +79,10 @@ export function compareSemver(a: string, b: string): number {
     if (va < vb) return -1;
   }
   return 0;
+}
+
+/** Today's date as YYYY-MM-DD in India Standard Time (the dealership's local date). */
+export function todayIso(offsetDays = 0): string {
+  const d = new Date(Date.now() + offsetDays * 86_400_000);
+  return d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 }

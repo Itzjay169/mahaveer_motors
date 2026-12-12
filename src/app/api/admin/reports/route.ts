@@ -3,21 +3,27 @@ import { getDb } from "@/lib/db";
 import { requireAuth } from "@/lib/api-guard";
 import { getClientIp, jsonError, recordAuditLog } from "@/lib/security";
 
+// Customers type the names/messages that end up in these exports, so a cell such as
+// =HYPERLINK("http://evil","click") would run as a formula when the file is opened in
+// Excel/Sheets ("CSV injection"). Text that starts with a formula character is prefixed
+// with an apostrophe so it stays plain text. Numbers are written as they are.
+function csvCell(val: unknown): string {
+  let str = String(val ?? "");
+  if (typeof val === "string" && /^[=+\-@\t\r]/.test(str)) str = `'${str}`;
+  return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
 function toCsv(rows: Record<string, unknown>[]): string {
   if (rows.length === 0) return "";
   const headers = Object.keys(rows[0]);
-  const escape = (val: unknown) => {
-    const str = String(val ?? "");
-    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-  };
   return [
     headers.join(","),
-    ...rows.map((r) => headers.map((h) => escape(r[h])).join(",")),
+    ...rows.map((r) => headers.map((h) => csvCell(r[h])).join(",")),
   ].join("\n");
 }
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "reports:export" });
   if (guard instanceof NextResponse) return guard;
 
   const type = req.nextUrl.searchParams.get("type") || "inventory";
@@ -68,7 +74,7 @@ export async function GET(req: NextRequest) {
   });
 
   if (format === "csv") {
-    const csv = toCsv(rows);
+    const csv = "\uFEFF" + toCsv(rows);
     return new NextResponse(csv, {
       status: 200,
       headers: {

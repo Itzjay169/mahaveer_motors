@@ -82,7 +82,14 @@ export const bookingSchema = z.object({
   bookingType: z
     .enum(["test_drive", "token_reservation", "car_spa", "refinance"])
     .default("test_drive"),
-  scheduledDate: z.string().trim().min(4).max(40),
+  scheduledDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Please choose a valid date")
+    .refine((value) => {
+      const parsed = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    }, "Please choose a valid date"),
   tokenAmount: z.coerce.number().int().min(0).max(500000).default(0),
 });
 

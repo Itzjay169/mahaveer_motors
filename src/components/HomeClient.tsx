@@ -22,7 +22,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { CarItem, SiteContentData } from "@/lib/types";
-import { buildWhatsAppUrl, formatINR } from "@/lib/format";
+import { buildWhatsAppUrl, formatINR, formatPhoneDisplay } from "@/lib/format";
 import { StorefrontShell } from "./StorefrontShell";
 import { CarCard } from "./CarCard";
 import { BlurText } from "./react-bits/BlurText";
@@ -52,10 +52,12 @@ export function HomeClient({ content, cars }: HomeClientProps) {
   const [sellModel, setSellModel] = useState("");
   const [sellPhone, setSellPhone] = useState("");
   const [sellStatus, setSellStatus] = useState<string | null>(null);
+  const [sellOk, setSellOk] = useState(true);
 
   // AI Car Advisor
   const [advisorQuery, setAdvisorQuery] = useState("");
   const [advisorLoading, setAdvisorLoading] = useState(false);
+  const [advisorError, setAdvisorError] = useState<string | null>(null);
   const [advisorResult, setAdvisorResult] = useState<{
     summary: string;
     engine: string;
@@ -69,6 +71,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
   const [contactType, setContactType] = useState<"buy" | "refinance" | "car_spa">("buy");
   const [contactMsg, setContactMsg] = useState("");
   const [contactSent, setContactSent] = useState<string | null>(null);
+  const [contactOk, setContactOk] = useState(true);
 
   const company = content.settings.company_profile;
   const about = content.settings.about_us;
@@ -84,7 +87,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
       c.discountedPrice > 0 &&
       c.discountedPrice < c.fixedPrice
   );
-  const heroCar = featuredCars[0] || cars[0];
+  const heroCar = featuredCars[0] || latestCars[0];
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,24 +111,31 @@ export function HomeClient({ content, cars }: HomeClientProps) {
   const handleSellSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSellStatus(null);
-    const res = await fetch("/api/enquiries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customerName: `Car Seller (${sellReg || "Odisha"})`,
-        phone: sellPhone,
-        message: `Valuation Request — Reg: ${sellReg}, Car: ${sellModel}`,
-        enquiryType: "sell_valuation",
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setSellStatus("Valuation request received! Jilu Prusty's team will call you shortly.");
-      setSellReg("");
-      setSellModel("");
-      setSellPhone("");
-    } else {
-      setSellStatus(data.error || "Please enter a valid 10-digit mobile number.");
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: `Car Seller (${sellReg || "Odisha"})`,
+          phone: sellPhone,
+          message: `Valuation Request — Reg: ${sellReg}, Car: ${sellModel}`,
+          enquiryType: "sell_valuation",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setSellOk(true);
+        setSellStatus("Valuation request received! Jilu Prusty's team will call you shortly.");
+        setSellReg("");
+        setSellModel("");
+        setSellPhone("");
+      } else {
+        setSellOk(false);
+        setSellStatus(data.error || "Please enter a valid 10-digit mobile number.");
+      }
+    } catch {
+      setSellOk(false);
+      setSellStatus("Network error. Please check your connection and try again.");
     }
   };
 
@@ -133,14 +143,22 @@ export function HomeClient({ content, cars }: HomeClientProps) {
     e.preventDefault();
     if (!advisorQuery.trim()) return;
     setAdvisorLoading(true);
+    setAdvisorError(null);
     try {
       const res = await fetch("/api/advisor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: advisorQuery }),
       });
-      const data = await res.json();
-      if (res.ok) setAdvisorResult(data);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setAdvisorResult(data);
+      } else {
+        // e.g. the advisor switched off in Feature Flags, or too many requests
+        setAdvisorError(data.error || "The advisor is unavailable right now. Please try again.");
+      }
+    } catch {
+      setAdvisorError("Network error. Please check your connection and try again.");
     } finally {
       setAdvisorLoading(false);
     }
@@ -149,26 +167,33 @@ export function HomeClient({ content, cars }: HomeClientProps) {
   const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setContactSent(null);
-    const res = await fetch("/api/enquiries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customerName: contactName,
-        phone: contactPhone,
-        email: contactEmail,
-        enquiryType: contactType,
-        message: contactMsg,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setContactSent("Enquiry submitted! Our Pandara showroom desk will reach out right away.");
-      setContactName("");
-      setContactPhone("");
-      setContactEmail("");
-      setContactMsg("");
-    } else {
-      setContactSent(data.error || "Could not submit enquiry. Please verify fields.");
+    try {
+      const res = await fetch("/api/enquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: contactName,
+          phone: contactPhone,
+          email: contactEmail,
+          enquiryType: contactType,
+          message: contactMsg,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setContactOk(true);
+        setContactSent("Enquiry submitted! Our Pandara showroom desk will reach out right away.");
+        setContactName("");
+        setContactPhone("");
+        setContactEmail("");
+        setContactMsg("");
+      } else {
+        setContactOk(false);
+        setContactSent(data.error || "Could not submit enquiry. Please verify fields.");
+      }
+    } catch {
+      setContactOk(false);
+      setContactSent("Network error. Please check your connection and try again.");
     }
   };
 
@@ -331,7 +356,14 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                       <ArrowRight className="w-4 h-4" />
                     </button>
                     {sellStatus && (
-                      <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                      <p
+                        role={sellOk ? "status" : "alert"}
+                        className={`text-xs font-semibold rounded-lg px-3 py-2 border ${
+                          sellOk
+                            ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                            : "text-red-700 bg-red-50 border-red-200"
+                        }`}
+                      >
                         {sellStatus}
                       </p>
                     )}
@@ -508,6 +540,12 @@ export function HomeClient({ content, cars }: HomeClientProps) {
               </form>
             </div>
 
+            {advisorError && (
+              <p role="alert" className="mt-4 rounded-xl bg-red-50 text-red-700 text-sm font-semibold px-4 py-3">
+                {advisorError}
+              </p>
+            )}
+
             {advisorResult && (
               <div className="mt-5 rounded-2xl bg-white text-slate-900 p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -548,7 +586,8 @@ export function HomeClient({ content, cars }: HomeClientProps) {
         </section>
       )}
 
-      {/* 4. FEATURED CARS SECTION */}
+      {/* 4. FEATURED CARS SECTION (hidden until at least one car is featured) */}
+      {featuredCars.length > 0 && (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-12">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
           <div>
@@ -574,8 +613,10 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           ))}
         </div>
       </section>
+      )}
 
-      {/* 5. SPECIAL OFFERS & DISCOUNTED CARS */}
+      {/* 5. SPECIAL OFFERS & DISCOUNTED CARS (hidden when there is nothing to show) */}
+      {(content.coupons.length > 0 || discountedCars.length > 0) && (
       <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-14">
         <div className="rounded-3xl bg-gradient-to-br from-amber-50 via-white to-red-50 border border-amber-200/80 p-5 sm:p-8">
           <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
@@ -630,6 +671,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           </div>
         </div>
       </section>
+      )}
 
       {/* 6. LATEST AVAILABLE CARS */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-14">
@@ -744,7 +786,10 @@ export function HomeClient({ content, cars }: HomeClientProps) {
               </div>
               <div className="flex items-center gap-3">
                 <Phone className="w-5 h-5 text-[#FACC15] shrink-0" />
-                <span>+91 {company?.primaryPhone} / +91 {company?.secondaryPhone}</span>
+                <span>
+                  {formatPhoneDisplay(company?.primaryPhone)}
+                  {company?.secondaryPhone ? ` / ${formatPhoneDisplay(company.secondaryPhone)}` : ""}
+                </span>
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="w-5 h-5 text-[#FACC15] shrink-0" />
@@ -825,7 +870,14 @@ export function HomeClient({ content, cars }: HomeClientProps) {
               </a>
             </div>
             {contactSent && (
-              <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+              <p
+                role={contactOk ? "status" : "alert"}
+                className={`text-xs font-semibold rounded-xl px-3.5 py-2.5 border ${
+                  contactOk
+                    ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                    : "text-red-700 bg-red-50 border-red-200"
+                }`}
+              >
                 {contactSent}
               </p>
             )}

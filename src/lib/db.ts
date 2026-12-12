@@ -29,8 +29,15 @@ export function getUploadDir(): string {
 
 function initSchema(db: DatabaseSync): void {
   db.exec(`
+    PRAGMA busy_timeout = 5000;
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
     CREATE TABLE IF NOT EXISTS roles (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -219,7 +226,7 @@ function initSchema(db: DatabaseSync): void {
       subtitle TEXT NOT NULL DEFAULT '',
       badge_text TEXT NOT NULL DEFAULT 'SPECIAL OFFER',
       discount_label TEXT NOT NULL DEFAULT '',
-      image_url TEXT NOT NULL DEFAULT '/images/cars/fortuner.png',
+      image_url TEXT NOT NULL DEFAULT '/images/cars/fortuner.jpg',
       cta_text TEXT NOT NULL DEFAULT 'Claim Offer',
       cta_link TEXT NOT NULL DEFAULT '/offers',
       show_as_popup INTEGER NOT NULL DEFAULT 0,
@@ -235,7 +242,7 @@ function initSchema(db: DatabaseSync): void {
       highlight_badge TEXT NOT NULL DEFAULT 'MAHAVEER CERTIFIED',
       cta_text TEXT NOT NULL DEFAULT 'Explore Cars',
       cta_link TEXT NOT NULL DEFAULT '/cars',
-      image_url TEXT NOT NULL DEFAULT '/images/cars/fortuner.png',
+      image_url TEXT NOT NULL DEFAULT '/images/cars/fortuner.jpg',
       car_id INTEGER,
       sort_order INTEGER NOT NULL DEFAULT 0,
       is_active INTEGER NOT NULL DEFAULT 1,

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";
-import { getSessionFromRequest, isStaffRole } from "@/lib/auth";
+import { getSessionFromRequest, hasPermission, isStaffRole } from "@/lib/auth";
+import { carExists } from "@/lib/refs";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { reviewSchema } from "@/lib/validation";
 import {
@@ -18,7 +19,9 @@ export async function GET(req: NextRequest) {
   ensureSeeded();
   const db = getDb();
   const session = await getSessionFromRequest(req);
-  const staff = Boolean(session && isStaffRole(session.role));
+  const staff = Boolean(
+    session && isStaffRole(session.role) && hasPermission(session, "moderation:manage")
+  );
 
   if (staff && req.nextUrl.searchParams.get("all") === "true") {
     const rows = db
@@ -62,6 +65,10 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
+  if (d.carId && !carExists(d.carId)) {
+    return jsonError("This vehicle is no longer available.", 404);
+  }
+
   // Content Moderation (#14): Auto-flag reviews with URLs or suspicious terms into queue
   const hasUrl = /(https?:\/\/|www\.)/i.test(d.comment);
   const moderationStatus = hasUrl ? "flagged" : "pending";
@@ -102,7 +109,7 @@ const moderateSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "moderation:manage" });
   if (guard instanceof NextResponse) return guard;
 
   const parsed = await parseValidatedBody(req, moderateSchema);

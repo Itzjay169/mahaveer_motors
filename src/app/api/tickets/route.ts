@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";
-import { getSessionFromRequest, isStaffRole } from "@/lib/auth";
+import { getSessionFromRequest, hasPermission, isStaffRole } from "@/lib/auth";
 import { parseValidatedBody } from "@/lib/api-guard";
 import { ticketSchema } from "@/lib/validation";
 import {
@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
 
   const db = getDb();
   if (isStaffRole(session.role)) {
+    if (!hasPermission(session, "tickets:manage")) {
+      return jsonError("Insufficient role permissions", 403);
+    }
     const tickets = db
       .prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC")
       .all();
@@ -128,6 +131,9 @@ export async function PATCH(req: NextRequest) {
   if (!ticket) return jsonError("Ticket not found", 404);
 
   const staff = isStaffRole(session.role);
+  if (staff && !hasPermission(session, "tickets:manage")) {
+    return jsonError("Insufficient role permissions", 403);
+  }
   if (!staff && ticket.user_id !== session.id) {
     return jsonError("Forbidden", 403);
   }

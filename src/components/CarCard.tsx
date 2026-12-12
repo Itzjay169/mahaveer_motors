@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -15,6 +15,7 @@ import {
 import { CarItem } from "@/lib/types";
 import { buildWhatsAppUrl, calculateMonthlyEmi, formatINR } from "@/lib/format";
 import { SpotlightCard } from "./react-bits/SpotlightCard";
+import { toggleWishlistId, useWishlistIds } from "@/lib/wishlist";
 
 interface CarCardProps {
   car: CarItem;
@@ -22,33 +23,12 @@ interface CarCardProps {
 }
 
 export function CarCard({ car, whatsappNumber = "917751899701" }: CarCardProps) {
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem("mm_wishlist");
-      const arr = raw ? (JSON.parse(raw) as number[]) : [];
-      setSaved(arr.includes(car.id));
-    } catch {
-      setSaved(false);
-    }
-  }, [car.id]);
+  const saved = useWishlistIds().includes(car.id);
 
   const toggleSave = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    try {
-      const raw = localStorage.getItem("mm_wishlist");
-      const arr = raw ? (JSON.parse(raw) as number[]) : [];
-      const next = arr.includes(car.id)
-        ? arr.filter((id) => id !== car.id)
-        : [...arr, car.id];
-      localStorage.setItem("mm_wishlist", JSON.stringify(next));
-      setSaved(next.includes(car.id));
-      window.dispatchEvent(new Event("mm-wishlist-change"));
-    } catch {
-      // ignore storage failure
-    }
+    toggleWishlistId(car.id);
   };
 
   const hasDiscount =

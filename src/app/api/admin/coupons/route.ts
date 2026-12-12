@@ -13,17 +13,35 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ coupons }, { headers: guard.headers });
 }
 
-const couponSchema = z.object({
-  code: z.string().trim().min(3).max(24),
-  title: z.string().trim().min(3).max(100),
-  discountType: z.enum(["flat", "percentage"]),
-  discountValue: z.coerce.number().int().positive(),
-  minCarPrice: z.coerce.number().int().min(0).default(0),
-  maxDiscount: z.coerce.number().int().min(0).default(0),
-  usageLimit: z.coerce.number().int().min(1).max(10000).default(50),
-  validFrom: z.string().trim().min(4).max(24),
-  validUntil: z.string().trim().min(4).max(24),
-});
+const isoDate = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Dates must look like 2027-03-31")
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }, "Please enter a real calendar date");
+
+const couponSchema = z
+  .object({
+    code: z.string().trim().min(3).max(24),
+    title: z.string().trim().min(3).max(100),
+    discountType: z.enum(["flat", "percentage"]),
+    discountValue: z.coerce.number().int().positive(),
+    minCarPrice: z.coerce.number().int().min(0).default(0),
+    maxDiscount: z.coerce.number().int().min(0).default(0),
+    usageLimit: z.coerce.number().int().min(1).max(10000).default(50),
+    validFrom: isoDate,
+    validUntil: isoDate,
+  })
+  .refine((c) => c.discountType !== "percentage" || c.discountValue <= 100, {
+    message: "A percentage discount cannot be more than 100%",
+    path: ["discountValue"],
+  })
+  .refine((c) => c.validUntil >= c.validFrom, {
+    message: "Valid-until date must be on or after the valid-from date",
+    path: ["validUntil"],
+  });
 
 export async function POST(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true, permission: "coupons:manage" });

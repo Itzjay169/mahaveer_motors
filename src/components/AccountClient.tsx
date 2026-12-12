@@ -61,7 +61,7 @@ export function AccountClient({ content }: { content: SiteContentData }) {
   const [replyTexts, setReplyTexts] = useState<Record<number, string>>({});
 
   const loadAccountData = async () => {
-    setLoading(true);
+    // `loading` already starts as true, so no synchronous setState is needed here
     try {
       const meRes = await fetch("/api/auth/me");
       const meData = await meRes.json();

@@ -11,7 +11,7 @@ import {
   Send,
 } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
-import { buildWhatsAppUrl } from "@/lib/format";
+import { buildWhatsAppUrl, formatPhoneDisplay } from "@/lib/format";
 import { StorefrontShell } from "./StorefrontShell";
 
 export function ContactClient({ content }: { content: SiteContentData }) {
@@ -24,6 +24,7 @@ export function ContactClient({ content }: { content: SiteContentData }) {
   const [priority, setPriority] = useState<"low" | "medium" | "high" | "urgent">("medium");
   const [message, setMessage] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusOk, setStatusOk] = useState(true);
 
   const company = content.settings.company_profile;
   const waNumber = content.settings.whatsapp_config?.whatsappNumber || "917751899701";
@@ -32,54 +33,61 @@ export function ContactClient({ content }: { content: SiteContentData }) {
     e.preventDefault();
     setStatusMsg(null);
 
-    if (tab === "enquiry") {
-      const res = await fetch("/api/enquiries", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerName: name,
-          phone,
-          email,
-          enquiryType,
-          message,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setStatusMsg("Enquiry logged! Our Pandara team will call you shortly.");
-        setName("");
-        setPhone("");
-        setEmail("");
-        setMessage("");
+    const report = (ok: boolean, text: string) => {
+      setStatusOk(ok);
+      setStatusMsg(text);
+    };
+
+    try {
+      if (tab === "enquiry") {
+        const res = await fetch("/api/enquiries", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customerName: name,
+            phone,
+            email,
+            enquiryType,
+            message,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          report(true, "Enquiry logged! Our Pandara team will call you shortly.");
+          setName("");
+          setPhone("");
+          setEmail("");
+          setMessage("");
+        } else {
+          report(false, data.error || "Please verify your details.");
+        }
       } else {
-        setStatusMsg(data.error || "Please verify your details.");
+        const res = await fetch("/api/tickets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customerName: name,
+            customerPhone: phone,
+            customerEmail: email,
+            subject: subject || "Customer Support Request",
+            priority,
+            message,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          report(true, `Support Ticket ${data.ticketCode} created! Our support desk will respond promptly.`);
+          setName("");
+          setPhone("");
+          setEmail("");
+          setSubject("");
+          setMessage("");
+        } else {
+          report(false, data.error || "Could not create support ticket.");
+        }
       }
-    } else {
-      const res = await fetch("/api/tickets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          customerName: name,
-          customerPhone: phone,
-          customerEmail: email,
-          subject: subject || "Customer Support Request",
-          priority,
-          message,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setStatusMsg(
-          `Support Ticket ${data.ticketCode} created! Our support desk will respond promptly.`
-        );
-        setName("");
-        setPhone("");
-        setEmail("");
-        setSubject("");
-        setMessage("");
-      } else {
-        setStatusMsg(data.error || "Could not create support ticket.");
-      }
+    } catch {
+      report(false, "Network error. Please check your connection and try again.");
     }
   };
 
@@ -118,8 +126,8 @@ export function ContactClient({ content }: { content: SiteContentData }) {
                     Proprietor: {company?.proprietorName || "Jilu Prusty"}
                   </div>
                   <p>
-                    +91 {company?.primaryPhone || "7751899701"} / +91{" "}
-                    {company?.secondaryPhone || "8249260969"}
+                    {formatPhoneDisplay(company?.primaryPhone || "7751899701")} /{" "}
+                    {formatPhoneDisplay(company?.secondaryPhone || "8249260969")}
                   </p>
                 </div>
               </div>
@@ -277,7 +285,14 @@ export function ContactClient({ content }: { content: SiteContentData }) {
             </button>
 
             {statusMsg && (
-              <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+              <p
+                role={statusOk ? "status" : "alert"}
+                className={`text-xs font-semibold rounded-xl p-3 border ${
+                  statusOk
+                    ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                    : "text-red-700 bg-red-50 border-red-200"
+                }`}
+              >
                 {statusMsg}
               </p>
             )}

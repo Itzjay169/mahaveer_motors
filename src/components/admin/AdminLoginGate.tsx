@@ -4,6 +4,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock, ShieldCheck } from "lucide-react";
 
+// Same list the server uses for "staff" (see ADMIN_ROLES in lib/auth.ts)
+const STAFF_ROLES = ["super_admin", "inventory_manager", "finance_officer", "support_agent"];
+
 export function AdminLoginGate({ onSuccess }: { onSuccess?: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -20,17 +23,21 @@ export function AdminLoginGate({ onSuccess }: { onSuccess?: () => void }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || "Invalid credentials");
         return;
       }
-      if (data.user?.role === "customer") {
+      // Any non-staff role is turned away here (not only "customer"): a vendor partner used
+      // to be let through, the page reloaded, and the login form simply came back with no message.
+      if (!STAFF_ROLES.includes(data.user?.role)) {
         setError("This account does not have staff/admin access.");
         return;
       }
       if (onSuccess) onSuccess();
       else window.location.reload();
+    } catch {
+      setError("Network error. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }

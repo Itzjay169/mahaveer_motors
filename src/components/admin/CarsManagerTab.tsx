@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { CarItem } from "@/lib/types";
 import { formatINR } from "@/lib/format";
+import { callApi, Notice, NoticeBanner } from "./adminApi";
 
 interface CategoryItem {
   id: number;
@@ -85,6 +86,7 @@ export function CarsManagerTab({
   const [form, setForm] = useState(emptyForm);
   const [uploading, setUploading] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [listNotice, setListNotice] = useState<Notice>(null);
   const [customFeature, setCustomFeature] = useState("");
 
   const openAdd = () => {
@@ -145,17 +147,23 @@ export function CarsManagerTab({
       const fd = new FormData();
       Array.from(files).forEach((f) => fd.append("files", f));
       const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setStatusMsg(data.error || "Image upload failed");
         return;
       }
-      setForm((prev) => ({
-        ...prev,
-        images: [...prev.images.filter((i) => !i.includes("creta.jpg") || prev.images.length > 1), ...data.urls],
-      }));
+      setForm((prev) => {
+        // The stock Creta photo is only a placeholder for a brand-new car. (The old check
+        // dropped any "creta.jpg", so adding a photo to the real Creta deleted its picture.)
+        const onlyPlaceholder =
+          !editingId && prev.images.length === 1 && prev.images[0] === "/images/cars/creta.jpg";
+        return { ...prev, images: [...(onlyPlaceholder ? [] : prev.images), ...data.urls] };
+      });
+    } catch {
+      setStatusMsg("Image upload failed. Please check your connection and try again.");
     } finally {
       setUploading(false);
+      e.target.value = ""; // allow choosing the same file again after a failure
     }
   };
 
@@ -178,32 +186,26 @@ export function CarsManagerTab({
     };
     const url = editingId ? `/api/cars/${editingId}` : "/api/cars";
     const method = editingId ? "PATCH" : "POST";
-    const res = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setStatusMsg(data.error || "Failed to save car");
+    const result = await callApi(url, method, payload);
+    if (!result.ok) {
+      setStatusMsg(result.error || "Failed to save car");
       return;
     }
     setShowForm(false);
+    setListNotice({ ok: true, text: editingId ? "Vehicle updated." : "Vehicle added." });
     onRefresh();
   };
 
   const quickPatch = async (id: number, patch: { status?: string; isFeatured?: boolean }) => {
-    await fetch(`/api/cars/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
+    const result = await callApi(`/api/cars/${id}`, "PATCH", patch);
+    setListNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the vehicle." });
     onRefresh();
   };
 
   const deleteCar = async (id: number) => {
     if (!confirm("Delete this vehicle permanently?")) return;
-    await fetch(`/api/cars/${id}`, { method: "DELETE" });
+    const result = await callApi(`/api/cars/${id}`, "DELETE");
+    setListNotice(result.ok ? { ok: true, text: "Vehicle deleted." } : { ok: false, text: result.error || "Could not delete the vehicle." });
     onRefresh();
   };
 
@@ -227,6 +229,8 @@ export function CarsManagerTab({
           Add New Car
         </button>
       </div>
+
+      <NoticeBanner notice={listNotice} />
 
       {showForm && (
         <div className="rounded-3xl bg-white border border-slate-200 p-5 sm:p-6 shadow-md space-y-5">

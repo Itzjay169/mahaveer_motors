@@ -1,35 +1,50 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ShieldCheck, X } from "lucide-react";
 
+const CONSENT_KEY = "mm_privacy_consent";
+const CONSENT_CHANGE_EVENT = "mm-consent-change";
+const OPEN_CONSENT_EVENT = "mm-open-consent";
+
+function subscribeToConsent(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(CONSENT_CHANGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(CONSENT_CHANGE_EVENT, onChange);
+  };
+}
+
+// "" = no choice saved yet, "unavailable" = storage blocked / server render (banner stays hidden)
+function readConsent(): string {
+  try {
+    return localStorage.getItem(CONSENT_KEY) ?? "";
+  } catch {
+    return "unavailable";
+  }
+}
+
 /** Compliance Guide #3 & #4: Explicit DPDP Act 2025 & GDPR prior-consent banner */
 export function ConsentBanner({ enabled = true }: { enabled?: boolean }) {
-  const [visible, setVisible] = useState(false);
+  const savedChoice = useSyncExternalStore(subscribeToConsent, readConsent, () => "unavailable");
+  const [reopened, setReopened] = useState(false);
 
+  // The footer's "Privacy settings" link asks for the banner to be shown again
   useEffect(() => {
-    if (!enabled) return;
-    try {
-      const saved = localStorage.getItem("mm_privacy_consent");
-      if (!saved) {
-        setVisible(true);
-      }
-    } catch {
-      // ignore
-    }
+    const openHandler = () => setReopened(true);
+    window.addEventListener(OPEN_CONSENT_EVENT, openHandler);
+    return () => window.removeEventListener(OPEN_CONSENT_EVENT, openHandler);
+  }, []);
 
-    const openHandler = () => setVisible(true);
-    window.addEventListener("mm-open-consent", openHandler);
-    return () => window.removeEventListener("mm-open-consent", openHandler);
-  }, [enabled]);
-
+  const visible = enabled && (savedChoice === "" || (reopened && savedChoice !== "unavailable"));
   if (!visible) return null;
 
   const saveChoice = (analyticsAllowed: boolean) => {
     try {
       localStorage.setItem(
-        "mm_privacy_consent",
+        CONSENT_KEY,
         JSON.stringify({
           essential: true,
           analytics: analyticsAllowed,
@@ -39,7 +54,8 @@ export function ConsentBanner({ enabled = true }: { enabled?: boolean }) {
     } catch {
       // ignore
     }
-    setVisible(false);
+    setReopened(false);
+    window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
   };
 
   return (

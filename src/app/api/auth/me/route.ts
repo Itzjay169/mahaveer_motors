@@ -7,7 +7,14 @@ import {
   hashPassword,
   verifyPassword,
 } from "@/lib/auth";
-import { getClientIp, isAllowedOrigin, jsonError, recordAuditLog } from "@/lib/security";
+import {
+  checkRateLimit,
+  getClientIp,
+  isAllowedOrigin,
+  jsonError,
+  recordAuditLog,
+  sanitizePlainText,
+} from "@/lib/security";
 import { z } from "zod";
 import { parseValidatedBody } from "@/lib/api-guard";
 
@@ -55,6 +62,12 @@ export async function PATCH(req: NextRequest) {
   const user = await getSessionFromRequest(req);
   if (!user) return jsonError("Authentication required", 401);
 
+  // The current password is checked here, so guess attempts need a limit like login has
+  const rate = checkRateLimit(`pwchange:${user.id}`, 8, 15 * 60 * 1000);
+  if (!rate.ok) {
+    return jsonError(`Too many attempts. Retry in ${rate.retryAfterSeconds}s.`, 429);
+  }
+
   const parsed = await parseValidatedBody(req, changePassSchema);
   if ("errorResponse" in parsed) return parsed.errorResponse;
 
@@ -71,9 +84,16 @@ export async function PATCH(req: NextRequest) {
     `UPDATE users SET password_hash = ?, name = COALESCE(?, name), phone = COALESCE(?, phone) WHERE id = ?`
   ).run(
     hashPassword(parsed.data.newPassword),
-    parsed.data.name ?? null,
-    parsed.data.phone ?? null,
+    parsed.data.name ? sanitizePlainText(parsed.data.name) : null,
+    parsed.data.phone ? sanitizePlainText(parsed.data.phone) : null,
     user.id
+  );
+
+  // A password change signs every *other* device out (if the old password was stolen, the
+  // thief's session must not survive the change). The current session stays signed in.
+  db.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND token_jti != ?").run(
+    user.id,
+    user.jti
   );
 
   recordAuditLog({

@@ -14,6 +14,7 @@ import {
   ToggleLeft,
   Users,
 } from "lucide-react";
+import { callApi, Notice, NoticeBanner } from "./adminApi";
 
 export function UsersRolesSessionsTab({
   users,
@@ -59,6 +60,7 @@ export function UsersRolesSessionsTab({
   const [newPhone, setNewPhone] = useState("");
   const [newPass, setNewPass] = useState("");
   const [newRole, setNewRole] = useState("inventory_manager");
+  const [notice, setNotice] = useState<Notice>(null);
 
   const filtered = users.filter((u) => {
     const q = search.toLowerCase();
@@ -72,46 +74,40 @@ export function UsersRolesSessionsTab({
 
   const createStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch("/api/admin/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: newName,
-        email: newEmail,
-        phone: newPhone,
-        password: newPass,
-        role: newRole,
-      }),
+    const result = await callApi("/api/admin/users", "POST", {
+      name: newName,
+      email: newEmail,
+      phone: newPhone,
+      password: newPass,
+      role: newRole,
     });
-    if (res.ok) {
-      setNewName("");
-      setNewEmail("");
-      setNewPhone("");
-      setNewPass("");
-      onRefresh();
+    if (!result.ok) {
+      setNotice({ ok: false, text: result.error || "Could not create the account." });
+      return;
     }
+    setNotice({ ok: true, text: "Account created." });
+    setNewName("");
+    setNewEmail("");
+    setNewPhone("");
+    setNewPass("");
+    onRefresh();
   };
 
   const patchUser = async (id: number, body: Record<string, unknown>) => {
-    await fetch("/api/admin/users", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "user", id, ...body }),
-    });
+    const result = await callApi("/api/admin/users", "PATCH", { type: "user", id, ...body });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the user." });
     onRefresh();
   };
 
   const revokeSession = async (sessionId: number) => {
-    await fetch("/api/admin/sessions", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId }),
-    });
+    const result = await callApi("/api/admin/sessions", "DELETE", { sessionId });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not sign that device out." });
     onRefresh();
   };
 
   return (
     <div className="space-y-8">
+      <NoticeBanner notice={notice} />
       {/* #1 User Management */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -343,32 +339,33 @@ export function SupportModerationTab({
   onRefresh: () => void;
 }) {
   const [replyText, setReplyText] = useState<Record<number, string>>({});
+  const [notice, setNotice] = useState<Notice>(null);
 
   const updateTicket = async (id: number, status?: string) => {
-    await fetch("/api/tickets", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id,
-        status,
-        replyText: replyText[id] || undefined,
-      }),
+    const result = await callApi("/api/tickets", "PATCH", {
+      id,
+      status,
+      replyText: replyText[id] || undefined,
     });
+    if (!result.ok) {
+      // keep the typed reply so it is not lost when sending fails
+      setNotice({ ok: false, text: result.error || "Could not update the ticket." });
+      return;
+    }
+    setNotice(null);
     setReplyText((p) => ({ ...p, [id]: "" }));
     onRefresh();
   };
 
   const moderateReview = async (id: number, moderationStatus: string) => {
-    await fetch("/api/reviews", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, moderationStatus }),
-    });
+    const result = await callApi("/api/reviews", "PATCH", { id, moderationStatus });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not moderate the review." });
     onRefresh();
   };
 
   return (
     <div className="space-y-8">
+      <NoticeBanner notice={notice} />
       {/* #8 Support & Ticket Management */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
         <h3 className="font-display font-bold text-lg text-[#0B2559] flex items-center gap-2">
@@ -499,14 +496,21 @@ export function NotificationsReportsAuditTab({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [segment, setSegment] = useState("all");
+  const [notice, setNotice] = useState<Notice>(null);
 
   const sendBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/notifications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, body, segment, priority: "promo" }),
+    const result = await callApi("/api/admin/notifications", "POST", {
+      title,
+      body,
+      segment,
+      priority: "promo",
     });
+    if (!result.ok) {
+      setNotice({ ok: false, text: result.error || "Could not send the notification." });
+      return;
+    }
+    setNotice({ ok: true, text: "Notification sent." });
     setTitle("");
     setBody("");
     onRefresh();
@@ -514,6 +518,7 @@ export function NotificationsReportsAuditTab({
 
   return (
     <div className="space-y-8">
+      <NoticeBanner notice={notice} />
       {/* #4 Notifications Panel */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
         <h3 className="font-display font-bold text-lg text-[#0B2559] flex items-center gap-2">
@@ -652,50 +657,54 @@ export function FlagsVersionProfileTab({
   const [currPassword, setCurrPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [pwFeedback, setPwFeedback] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
 
   const toggleFlag = async (key: string, enabled: boolean) => {
-    await fetch("/api/admin/flags", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "flag", key, enabled }),
-    });
+    const result = await callApi("/api/admin/flags", "PATCH", { type: "flag", key, enabled });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not change this setting." });
     onRefresh();
   };
 
   const saveVersionPolicy = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/flags", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "version",
-        currentVersion: curVer,
-        minRequiredVersion: minVer,
-        forceUpdate: forceUpd,
-        updateMessage: updMsg,
-      }),
+    const result = await callApi("/api/admin/flags", "PATCH", {
+      type: "version",
+      currentVersion: curVer,
+      minRequiredVersion: minVer,
+      forceUpdate: forceUpd,
+      updateMessage: updMsg,
     });
+    setNotice(
+      result.ok
+        ? { ok: true, text: "Version policy saved." }
+        : { ok: false, text: result.error || "Could not save the version policy." }
+    );
     onRefresh();
   };
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwFeedback(null);
-    const res = await fetch("/api/auth/me", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ currentPassword: currPassword, newPassword }),
-    });
-    const data = await res.json();
-    setPwFeedback(res.ok ? data.message : data.error);
-    if (res.ok) {
-      setCurrPassword("");
-      setNewPassword("");
+    try {
+      const res = await fetch("/api/auth/me", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: currPassword, newPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setPwFeedback(res.ok ? data.message : data.error || "Could not change the password.");
+      if (res.ok) {
+        setCurrPassword("");
+        setNewPassword("");
+      }
+    } catch {
+      setPwFeedback("Network error. Please try again.");
     }
   };
 
   return (
     <div className="space-y-8">
+      <NoticeBanner notice={notice} />
       {/* #11 Feature Flags */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
         <h3 className="font-display font-bold text-lg text-[#0B2559] flex items-center gap-2">

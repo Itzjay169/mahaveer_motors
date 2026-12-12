@@ -10,104 +10,10 @@ import {
   jsonError,
   recordAuditLog,
   sanitizePlainText,
-  stripDangerousHtml,
+  sanitizeRichHtml,
 } from "@/lib/security";
-
-export interface CarRow {
-  id: number;
-  slug: string;
-  brand: string;
-  model: string;
-  variant: string;
-  category_id: number | null;
-  category_name?: string;
-  manufacturing_year: number;
-  engine_cc: number;
-  cylinders: number;
-  power: string;
-  torque: string;
-  fuel_type: string;
-  mileage: string;
-  transmission: string;
-  km_driven: number;
-  ownership: string;
-  exterior_color: string;
-  interior_color: string;
-  body_type: string;
-  doors: number;
-  seating_capacity: number;
-  registration_number: string;
-  insurance_status: string;
-  rc_status: string;
-  car_condition: string;
-  service_history: string;
-  fixed_price: number;
-  discounted_price: number | null;
-  description_html: string;
-  features_json: string;
-  images_json: string;
-  status: string;
-  is_featured: number;
-  vendor_id: number | null;
-  views_count: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export function formatCarDto(row: CarRow) {
-  let features: string[] = [];
-  let images: string[] = [];
-  try {
-    features = JSON.parse(row.features_json || "[]");
-  } catch {
-    features = [];
-  }
-  try {
-    images = JSON.parse(row.images_json || "[]");
-  } catch {
-    images = [];
-  }
-  return {
-    id: row.id,
-    slug: row.slug,
-    brand: row.brand,
-    model: row.model,
-    variant: row.variant,
-    categoryId: row.category_id,
-    categoryName: row.category_name || row.body_type,
-    manufacturingYear: row.manufacturing_year,
-    engineCc: row.engine_cc,
-    cylinders: row.cylinders,
-    power: row.power,
-    torque: row.torque,
-    fuelType: row.fuel_type,
-    mileage: row.mileage,
-    transmission: row.transmission,
-    kmDriven: row.km_driven,
-    ownership: row.ownership,
-    exteriorColor: row.exterior_color,
-    interiorColor: row.interior_color,
-    bodyType: row.body_type,
-    doors: row.doors,
-    seatingCapacity: row.seating_capacity,
-    registrationNumber: row.registration_number,
-    insuranceStatus: row.insurance_status,
-    rcStatus: row.rc_status,
-    carCondition: row.car_condition,
-    serviceHistory: row.service_history,
-    fixedPrice: row.fixed_price,
-    discountedPrice: row.discounted_price,
-    descriptionHtml: row.description_html,
-    features,
-    images: images.length > 0 ? images : ["/images/cars/fortuner.jpg"],
-    status: row.status,
-    isFeatured: row.is_featured === 1,
-    vendorId: row.vendor_id,
-    viewsCount: row.views_count,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
+import { categoryExists, vendorExists } from "@/lib/refs";
+import { CarRow, formatCarDto } from "@/lib/cars";
 
 export async function GET(req: NextRequest) {
   ensureSeeded();
@@ -237,10 +143,20 @@ export async function POST(req: NextRequest) {
     return jsonError("Discounted price must be lower than fixed price", 400, guard.headers);
   }
 
+  if (d.categoryId && !categoryExists(d.categoryId)) {
+    return jsonError("Selected category no longer exists", 400, guard.headers);
+  }
+  if (d.vendorId && !vendorExists(d.vendorId)) {
+    return jsonError("Selected vendor no longer exists", 400, guard.headers);
+  }
+
   const db = getDb();
-  const baseSlug = slugify(`${d.manufacturingYear}-${d.brand}-${d.model}-${d.variant}`);
-  const suffix = Date.now().toString(36).slice(-4);
-  const slug = `${baseSlug || "car"}-${suffix}`;
+  const baseSlug = slugify(`${d.manufacturingYear}-${d.brand}-${d.model}-${d.variant}`) || "car";
+  let slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
+  // slug is UNIQUE: never let a (very unlikely) collision turn into a 500
+  while (db.prepare("SELECT 1 FROM cars WHERE slug = ?").get(slug)) {
+    slug = `${baseSlug}-${Math.random().toString(36).slice(2, 7)}`;
+  }
 
   const result = db
     .prepare(
@@ -281,7 +197,7 @@ export async function POST(req: NextRequest) {
       sanitizePlainText(d.serviceHistory),
       d.fixedPrice,
       d.discountedPrice && d.discountedPrice > 0 ? d.discountedPrice : null,
-      stripDangerousHtml(d.descriptionHtml),
+      sanitizeRichHtml(d.descriptionHtml),
       JSON.stringify(d.features.map(sanitizePlainText)),
       JSON.stringify(d.images),
       d.status,

@@ -3,7 +3,7 @@ import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";
 import { checkRateLimit, getClientIp, isAllowedOrigin, jsonError } from "@/lib/security";
 import { calculateMonthlyEmi, formatINR } from "@/lib/format";
-import { CarRow, formatCarDto } from "../cars/route";
+import { CarRow, formatCarDto } from "@/lib/cars";
 import { z } from "zod";
 
 const advisorSchema = z.object({
@@ -11,6 +11,23 @@ const advisorSchema = z.object({
   maxBudget: z.coerce.number().int().min(0).max(100000000).optional(),
   fuelType: z.string().trim().max(30).optional(),
 });
+
+/**
+ * Pulls a rupee budget out of free text: "under 8 lakh", "7.5 lac", "10l", "1 crore".
+ * The old pattern accepted a bare "l" anywhere, so "1.5 litre diesel under 20 lakh" was read
+ * as a budget of 1.5 lakh. Now the unit must end at a word boundary, and a bare "l" only
+ * counts as lakh for values of 3 or more (so engine sizes such as "1.2 L" are ignored).
+ */
+function parseBudgetFromText(text: string): number {
+  for (const match of text.matchAll(/(\d+(?:\.\d+)?)\s*(crores?|cr|lakhs?|lacs?|l)\b/gi)) {
+    const value = parseFloat(match[1]);
+    const unit = match[2].toLowerCase();
+    if (unit === "l" && value < 3) continue;
+    const multiplier = unit.startsWith("c") ? 10_000_000 : 100_000;
+    return Math.round(value * multiplier);
+  }
+  return 0;
+}
 
 export async function POST(req: NextRequest) {
   ensureSeeded();
@@ -47,10 +64,7 @@ export async function POST(req: NextRequest) {
     .all() as unknown as CarRow[];
 
   const qLower = parsed.data.query.toLowerCase();
-  const budgetMatch = qLower.match(/(\d+(?:\.\d+)?)\s*(?:l|lac|lakh|lakhs)/i);
-  const parsedBudget =
-    parsed.data.maxBudget ||
-    (budgetMatch ? Math.round(parseFloat(budgetMatch[1]) * 100000) : 0);
+  const parsedBudget = parsed.data.maxBudget || parseBudgetFromText(qLower);
 
   const scored = rows
     .map((r) => {

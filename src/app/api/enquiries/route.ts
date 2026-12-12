@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { getSessionFromRequest } from "@/lib/auth";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { enquirySchema } from "@/lib/validation";
+import { carExists } from "@/lib/refs";
 import {
   checkRateLimit,
   getClientIp,
@@ -15,7 +16,7 @@ import {
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "enquiries:manage" });
   if (guard instanceof NextResponse) return guard;
 
   const db = getDb();
@@ -44,6 +45,10 @@ export async function POST(req: NextRequest) {
   const parsed = await parseValidatedBody(req, enquirySchema);
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
+
+  if (d.carId && !carExists(d.carId)) {
+    return jsonError("This vehicle is no longer available.", 404);
+  }
 
   const session = await getSessionFromRequest(req);
   const db = getDb();
@@ -87,7 +92,7 @@ const patchEnquirySchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "enquiries:manage" });
   if (guard instanceof NextResponse) return guard;
 
   const parsed = await parseValidatedBody(req, patchEnquirySchema);
@@ -95,7 +100,7 @@ export async function PATCH(req: NextRequest) {
   const d = parsed.data;
 
   const db = getDb();
-  db.prepare(
+  const updateResult = db.prepare(
     `UPDATE enquiries SET status = ?, assigned_to = COALESCE(?, assigned_to), notes = COALESCE(?, notes) WHERE id = ?`
   ).run(
     d.status,
@@ -103,6 +108,9 @@ export async function PATCH(req: NextRequest) {
     d.notes ? sanitizePlainText(d.notes) : null,
     d.id
   );
+  if (updateResult.changes === 0) {
+    return jsonError("Enquiry not found", 404, guard.headers);
+  }
 
   recordAuditLog({
     actorId: guard.user.id,

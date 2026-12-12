@@ -9,9 +9,10 @@ import {
   jsonError,
   recordAuditLog,
   sanitizePlainText,
-  stripDangerousHtml,
+  sanitizeRichHtml,
 } from "@/lib/security";
-import { CarRow, formatCarDto } from "../route";
+import { categoryExists, vendorExists } from "@/lib/refs";
+import { CarRow, formatCarDto } from "@/lib/cars";
 
 export async function GET(
   req: NextRequest,
@@ -129,6 +130,17 @@ export async function PATCH(
   }
   const d = parsed.data;
 
+  // Same rule as when creating a car (this check was missing on edit)
+  if (d.discountedPrice && d.discountedPrice >= d.fixedPrice) {
+    return jsonError("Discounted price must be lower than fixed price", 400, guard.headers);
+  }
+  if (d.categoryId && !categoryExists(d.categoryId)) {
+    return jsonError("Selected category no longer exists", 400, guard.headers);
+  }
+  if (d.vendorId && !vendorExists(d.vendorId)) {
+    return jsonError("Selected vendor no longer exists", 400, guard.headers);
+  }
+
   db.prepare(
     `UPDATE cars SET
       brand = ?, model = ?, variant = ?, category_id = ?, manufacturing_year = ?,
@@ -166,7 +178,7 @@ export async function PATCH(
     sanitizePlainText(d.serviceHistory),
     d.fixedPrice,
     d.discountedPrice && d.discountedPrice > 0 ? d.discountedPrice : null,
-    stripDangerousHtml(d.descriptionHtml),
+    sanitizeRichHtml(d.descriptionHtml),
     JSON.stringify(d.features.map(sanitizePlainText)),
     JSON.stringify(d.images),
     d.status,

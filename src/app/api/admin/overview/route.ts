@@ -2,13 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { requireAuth } from "@/lib/api-guard";
 
+// SUM() over zero rows is NULL; the dashboard should show 0, not "null"
+function nullToZero(row: Record<string, number | null>): Record<string, number> {
+  return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value ?? 0]));
+}
+
 export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true });
   if (guard instanceof NextResponse) return guard;
 
   const db = getDb();
 
-  const carStats = db
+  const carStats = nullToZero(db
     .prepare(
       `SELECT
         COUNT(*) AS totalCars,
@@ -19,7 +24,7 @@ export async function GET(req: NextRequest) {
         SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) AS draftCars
        FROM cars`
     )
-    .get() as Record<string, number>;
+    .get() as Record<string, number | null>);
 
   const userCount = (
     db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }
@@ -33,7 +38,7 @@ export async function GET(req: NextRequest) {
       .get() as { count: number }
   ).count;
 
-  const bookingStats = db
+  const bookingStats = nullToZero(db
     .prepare(
       `SELECT
         COUNT(*) AS totalBookings,
@@ -41,16 +46,16 @@ export async function GET(req: NextRequest) {
         SUM(CASE WHEN status = 'disputed' THEN 1 ELSE 0 END) AS disputedBookings
        FROM bookings`
     )
-    .get() as Record<string, number>;
+    .get() as Record<string, number | null>);
 
-  const ticketStats = db
+  const ticketStats = nullToZero(db
     .prepare(
       `SELECT
         COUNT(*) AS totalTickets,
         SUM(CASE WHEN status IN ('open','in_progress') THEN 1 ELSE 0 END) AS openTickets
        FROM tickets`
     )
-    .get() as Record<string, number>;
+    .get() as Record<string, number | null>);
 
   const txnStats = db
     .prepare(

@@ -2,8 +2,9 @@
 
 import React, { useState } from "react";
 import { BadgePercent, Plus, Sparkles, Tag, Trash2 } from "lucide-react";
-import { formatINR } from "@/lib/format";
+import { formatINR, todayIso } from "@/lib/format";
 import { SiteContentData } from "@/lib/types";
+import { callApi, Notice, NoticeBanner } from "./adminApi";
 
 interface CouponRow {
   id: number;
@@ -32,79 +33,84 @@ export function OffersCouponsTab({
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
   const [discountLabel, setDiscountLabel] = useState("");
+  const [offerValidUntil, setOfferValidUntil] = useState(""); // empty = no expiry
   const [showAsPopup, setShowAsPopup] = useState(false);
+  const [offerNotice, setOfferNotice] = useState<Notice>(null);
 
   const [code, setCode] = useState("");
   const [couponTitle, setCouponTitle] = useState("");
   const [discountType, setDiscountType] = useState<"flat" | "percentage">("flat");
   const [discountValue, setDiscountValue] = useState(15000);
   const [minPrice, setMinPrice] = useState(500000);
-  const [validUntil, setValidUntil] = useState("2026-12-31");
+  // Rolling default (90 days from today). It used to be a fixed 2026-12-31, so coupons made
+  // after that date would have been expired the moment they were created.
+  const [validUntil, setValidUntil] = useState(() => todayIso(90));
+  const [couponNotice, setCouponNotice] = useState<Notice>(null);
 
   const addOffer = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        section: "offer",
-        title,
-        subtitle,
-        discountLabel,
-        showAsPopup,
-      }),
+    const result = await callApi("/api/admin/content", "POST", {
+      section: "offer",
+      title,
+      subtitle,
+      discountLabel,
+      showAsPopup,
+      validUntil: offerValidUntil,
     });
+    if (!result.ok) {
+      setOfferNotice({ ok: false, text: result.error || "Could not create the offer." });
+      return;
+    }
+    setOfferNotice({ ok: true, text: "Offer created." });
     setTitle("");
     setSubtitle("");
     setDiscountLabel("");
+    setOfferValidUntil("");
     setShowAsPopup(false);
     onRefresh();
   };
 
   const setPopup = async (id: number, popup: boolean) => {
-    await fetch("/api/admin/content", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section: "offer", id, showAsPopup: popup }),
+    const result = await callApi("/api/admin/content", "PATCH", {
+      section: "offer",
+      id,
+      showAsPopup: popup,
     });
+    setOfferNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the offer." });
     onRefresh();
   };
 
   const deleteOffer = async (id: number) => {
-    await fetch("/api/admin/content", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section: "offer", id }),
-    });
+    const result = await callApi("/api/admin/content", "DELETE", { section: "offer", id });
+    setOfferNotice(result.ok ? null : { ok: false, text: result.error || "Could not delete the offer." });
     onRefresh();
   };
 
   const addCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/coupons", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        code,
-        title: couponTitle,
-        discountType,
-        discountValue,
-        minCarPrice: minPrice,
-        validFrom: "2026-01-01",
-        validUntil,
-      }),
+    const result = await callApi("/api/admin/coupons", "POST", {
+      code,
+      title: couponTitle,
+      discountType,
+      discountValue,
+      minCarPrice: minPrice,
+      validFrom: todayIso(),
+      validUntil,
     });
+    // keep what the admin typed when the server rejects it, so nothing has to be re-entered
+    if (!result.ok) {
+      setCouponNotice({ ok: false, text: result.error || "Could not add the coupon." });
+      return;
+    }
+    setCouponNotice({ ok: true, text: `Coupon ${code} added.` });
     setCode("");
     setCouponTitle("");
     onRefresh();
   };
 
   const toggleCoupon = async (id: number, isActive: boolean) => {
-    await fetch("/api/admin/coupons", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, isActive }),
-    });
+    const result = await callApi("/api/admin/coupons", "PATCH", { id, isActive });
+    setCouponNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the coupon." });
     onRefresh();
   };
 
@@ -137,6 +143,16 @@ export function OffersCouponsTab({
             placeholder="Badge (e.g. Save ₹1.2L)"
             className="min-h-[42px] px-3 rounded-xl border border-slate-200"
           />
+          <label className="text-xs font-bold text-slate-600 flex flex-col gap-1">
+            Valid until (optional)
+            <input
+              type="date"
+              value={offerValidUntil}
+              min={todayIso()}
+              onChange={(e) => setOfferValidUntil(e.target.value)}
+              className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm font-normal"
+            />
+          </label>
           <div className="flex items-center gap-2">
             <label className="text-xs font-bold flex items-center gap-1.5">
               <input
@@ -154,6 +170,7 @@ export function OffersCouponsTab({
             </button>
           </div>
         </form>
+        <NoticeBanner notice={offerNotice} />
 
         <div className="space-y-2.5">
           {offers.map((o) => (
@@ -164,6 +181,9 @@ export function OffersCouponsTab({
               <div>
                 <div className="font-bold text-[#0B2559] text-sm">{o.title}</div>
                 <div className="text-slate-600">{o.subtitle}</div>
+                <div className="text-slate-400">
+                  {o.valid_until ? `Valid until ${o.valid_until}` : "No expiry date"}
+                </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -198,7 +218,7 @@ export function OffersCouponsTab({
           <Tag className="w-5 h-5 text-[#0B2559]" />
           Coupons &amp; Promo Code Governance (#12)
         </h3>
-        <form onSubmit={addCoupon} className="grid sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-sm">
+        <form onSubmit={addCoupon} className="grid sm:grid-cols-3 lg:grid-cols-4 gap-2.5 text-sm">
           <input
             required
             value={code}
@@ -215,7 +235,13 @@ export function OffersCouponsTab({
           />
           <select
             value={discountType}
-            onChange={(e) => setDiscountType(e.target.value as "flat" | "percentage")}
+            onChange={(e) => {
+              const next = e.target.value as "flat" | "percentage";
+              setDiscountType(next);
+              // a percentage can never exceed 100 - avoid carrying over the flat ₹ default
+              if (next === "percentage" && discountValue > 100) setDiscountValue(10);
+              if (next === "flat" && discountValue <= 100) setDiscountValue(15000);
+            }}
             className="min-h-[42px] px-3 rounded-xl border border-slate-200 bg-white"
           >
             <option value="flat">Flat ₹ Off</option>
@@ -223,9 +249,31 @@ export function OffersCouponsTab({
           </select>
           <input
             type="number"
+            min={1}
+            max={discountType === "percentage" ? 100 : undefined}
             value={discountValue}
             onChange={(e) => setDiscountValue(Number(e.target.value))}
-            placeholder="Value"
+            placeholder={discountType === "percentage" ? "Percent (1-100)" : "Amount ₹"}
+            aria-label="Discount value"
+            className="min-h-[42px] px-3 rounded-xl border border-slate-200"
+          />
+          <input
+            type="number"
+            min={0}
+            step={50000}
+            value={minPrice}
+            onChange={(e) => setMinPrice(Number(e.target.value))}
+            placeholder="Min car price ₹"
+            aria-label="Minimum car price"
+            className="min-h-[42px] px-3 rounded-xl border border-slate-200"
+          />
+          <input
+            required
+            type="date"
+            min={todayIso()}
+            value={validUntil}
+            onChange={(e) => setValidUntil(e.target.value)}
+            aria-label="Coupon valid until"
             className="min-h-[42px] px-3 rounded-xl border border-slate-200"
           />
           <button
@@ -235,6 +283,7 @@ export function OffersCouponsTab({
             Add Coupon
           </button>
         </form>
+        <NoticeBanner notice={couponNotice} />
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {coupons.map((c) => (

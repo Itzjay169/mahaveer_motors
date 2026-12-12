@@ -21,6 +21,7 @@ export default async function AdminPage() {
         name: session.name,
         email: session.email,
         role: session.role,
+        permissions: session.permissions,
       }}
     />
   );

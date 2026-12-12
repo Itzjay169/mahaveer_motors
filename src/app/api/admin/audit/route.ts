@@ -3,7 +3,7 @@ import { getDb } from "@/lib/db";
 import { requireAuth } from "@/lib/api-guard";
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "users:manage" });
   if (guard instanceof NextResponse) return guard;
 
   const db = getDb();

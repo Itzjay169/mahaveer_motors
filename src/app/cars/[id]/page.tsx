@@ -2,7 +2,7 @@ import React from "react";
 import { notFound } from "next/navigation";
 import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";
-import { CarRow, formatCarDto } from "@/app/api/cars/route";
+import { CarRow, formatCarDto } from "@/lib/cars";
 import { getPublicSiteContent } from "@/lib/server-content";
 import { CarDetailsClient } from "@/components/CarDetailsClient";
 

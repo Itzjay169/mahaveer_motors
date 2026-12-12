@@ -19,12 +19,52 @@ interface CatalogClientProps {
   initialCars: CarItem[];
 }
 
-export function CatalogClient({ content, initialCars }: CatalogClientProps) {
+const DEFAULT_PRICE_CEILING = 5_000_000;
+
+/** Highest price in the stock, rounded up to the next lakh (never below the 50 lakh default). */
+function getPriceCeiling(cars: CarItem[]): number {
+  const highest = cars.reduce((max, car) => {
+    const price = car.discountedPrice && car.discountedPrice > 0 ? car.discountedPrice : car.fixedPrice;
+    return Math.max(max, price);
+  }, 0);
+  return Math.max(DEFAULT_PRICE_CEILING, Math.ceil(highest / 100_000) * 100_000);
+}
+
+/**
+ * ?category= may be a category slug (home page tiles link with slugs such as "muv-mpv") or a
+ * name. The filter works on names, so map either one to the canonical name.
+ */
+function resolveCategoryParam(
+  param: string | null,
+  categories: Array<{ name: string; slug: string }>
+): string {
+  if (!param) return "all";
+  const wanted = param.trim().toLowerCase();
+  const match = categories.find(
+    (c) => c.slug.toLowerCase() === wanted || c.name.toLowerCase() === wanted
+  );
+  return match ? match.name : "all";
+}
+
+export function CatalogClient(props: CatalogClientProps) {
   const searchParams = useSearchParams();
+  // The filter state is read from the URL once when the view mounts. Re-keying on the query
+  // string makes links such as the header's "Saved" heart work while already on /cars.
+  return <CatalogView key={searchParams.toString()} {...props} searchParams={searchParams} />;
+}
+
+function CatalogView({
+  content,
+  initialCars,
+  searchParams,
+}: CatalogClientProps & { searchParams: { get(name: string): string | null } }) {
+  const priceCeiling = getPriceCeiling(initialCars);
 
   const [q, setQ] = useState(searchParams.get("q") || "");
   const [brand, setBrand] = useState(searchParams.get("brand") || "all");
-  const [category, setCategory] = useState(searchParams.get("category") || "all");
+  const [category, setCategory] = useState(
+    resolveCategoryParam(searchParams.get("category"), content.categories)
+  );
   const [fuelType, setFuelType] = useState(searchParams.get("fuelType") || "all");
   const [transmission, setTransmission] = useState(
     searchParams.get("transmission") || "all"
@@ -35,7 +75,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
     Number(searchParams.get("minPrice")) || 0
   );
   const [maxPrice, setMaxPrice] = useState(
-    Number(searchParams.get("maxPrice")) || 5000000
+    Number(searchParams.get("maxPrice")) || priceCeiling
   );
   const [maxKm, setMaxKm] = useState("all");
   const [onlyFeatured, setOnlyFeatured] = useState(
@@ -161,7 +201,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
     setColor("all");
     setMinYear("all");
     setMinPrice(0);
-    setMaxPrice(5000000);
+    setMaxPrice(priceCeiling);
     setMaxKm("all");
     setOnlyFeatured(false);
     setOnlyDiscounted(false);
@@ -176,7 +216,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
     transmission !== "all",
     color !== "all",
     minYear !== "all",
-    minPrice > 0 || maxPrice < 5000000,
+    minPrice > 0 || maxPrice < priceCeiling,
     maxKm !== "all",
     onlyFeatured,
     onlyDiscounted,
@@ -185,7 +225,10 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
 
   const waNumber = content.settings.whatsapp_config?.whatsappNumber || "917751899701";
 
-  const FilterControls = () => (
+  // Rendered through a plain function call (not <FilterControls />): a component defined
+  // inside another component is a brand-new type on every render, so React remounted the
+  // whole panel on each keystroke and the price boxes lost focus after one character.
+  const renderFilterControls = () => (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
         <h2 className="font-display font-bold text-base text-[#0B2559] flex items-center gap-2">
@@ -211,7 +254,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
         <input
           type="range"
           min={300000}
-          max={5000000}
+          max={priceCeiling}
           step={100000}
           value={maxPrice}
           onChange={(e) => setMaxPrice(Number(e.target.value))}
@@ -221,7 +264,9 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
           <input
             type="number"
             aria-label="Minimum Price"
-            value={minPrice}
+            // empty (showing the "Min ₹" hint) instead of a literal 0, which made typing "12"
+            // produce "012" in the box
+            value={minPrice === 0 ? "" : minPrice}
             onChange={(e) => setMinPrice(Number(e.target.value) || 0)}
             placeholder="Min ₹"
             className="min-h-[40px] px-2.5 rounded-lg border border-slate-200 text-xs tabular-nums"
@@ -230,7 +275,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
             type="number"
             aria-label="Maximum Price"
             value={maxPrice}
-            onChange={(e) => setMaxPrice(Number(e.target.value) || 5000000)}
+            onChange={(e) => setMaxPrice(Number(e.target.value) || priceCeiling)}
             placeholder="Max ₹"
             className="min-h-[40px] px-2.5 rounded-lg border border-slate-200 text-xs tabular-nums"
           />
@@ -466,7 +511,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Sticky Desktop Sidebar */}
           <aside className="hidden lg:block lg:col-span-3 sticky top-28 rounded-2xl bg-white border border-slate-200 p-5 shadow-xs">
-            <FilterControls />
+            {renderFilterControls()}
           </aside>
 
           {/* Product Grid */}
@@ -516,7 +561,7 @@ export function CatalogClient({ content, initialCars }: CatalogClientProps) {
               </button>
             </div>
             <div className="p-4 overflow-y-auto flex-1">
-              <FilterControls />
+              {renderFilterControls()}
             </div>
             <div className="p-4 border-t border-slate-200 bg-slate-50">
               <button

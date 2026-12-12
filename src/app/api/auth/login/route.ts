@@ -73,16 +73,20 @@ export async function POST(req: NextRequest) {
     return jsonError(`Account is ${user.status}. Please contact showroom support.`, 403);
   }
 
-  if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) {
+  const lockedUntilMs = user.locked_until ? new Date(user.locked_until).getTime() : NaN;
+  if (lockedUntilMs > Date.now()) {
     return jsonError(
       "Account temporarily locked due to repeated failed attempts. Try again in 15 minutes.",
       429
     );
   }
+  // Once a lock has run out the failure counter starts again from zero. Before, the old
+  // count (5) was kept, so a single typo after the lock re-locked the account for 15 min.
+  const lockHasExpired = lockedUntilMs <= Date.now();
 
   const passwordValid = verifyPassword(body.data.password, user.password_hash);
   if (!passwordValid) {
-    const nextFails = user.failed_login_attempts + 1;
+    const nextFails = (lockHasExpired ? 0 : user.failed_login_attempts) + 1;
     const lockUntil =
       nextFails >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
     db.prepare(

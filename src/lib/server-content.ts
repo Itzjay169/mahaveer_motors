@@ -1,7 +1,8 @@
 import { ensureSeeded } from "./seed";
 import { getDb } from "./db";
-import { CarRow, formatCarDto } from "@/app/api/cars/route";
+import { CarRow, formatCarDto } from "./cars";
 import { CarItem, SiteContentData } from "./types";
+import { todayIso } from "./format";
 
 function toPlain<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -28,10 +29,15 @@ export function getPublicSiteContent(): SiteContentData {
       .prepare("SELECT * FROM banners WHERE is_active = 1 ORDER BY sort_order ASC, id DESC")
       .all() as SiteContentData["banners"]
   );
+  // Expired promotions are hidden automatically (they used to stay on the site forever).
+  // Dates are compared as YYYY-MM-DD in India time; an empty date means "no expiry".
+  const today = todayIso();
   const offers = toPlain(
     db
-      .prepare("SELECT * FROM offers WHERE is_active = 1 ORDER BY id DESC")
-      .all() as SiteContentData["offers"]
+      .prepare(
+        "SELECT * FROM offers WHERE is_active = 1 AND (COALESCE(valid_until, '') = '' OR valid_until >= ?) ORDER BY id DESC"
+      )
+      .all(today) as SiteContentData["offers"]
   );
   const categories = toPlain(
     db
@@ -46,9 +52,14 @@ export function getPublicSiteContent(): SiteContentData {
   const coupons = toPlain(
     db
       .prepare(
-        "SELECT id, code, title, discount_type, discount_value, min_car_price, valid_until FROM coupons WHERE is_active = 1 ORDER BY id DESC"
+        `SELECT id, code, title, discount_type, discount_value, min_car_price, valid_until
+         FROM coupons
+         WHERE is_active = 1
+           AND (COALESCE(valid_until, '') = '' OR valid_until >= ?)
+           AND (COALESCE(valid_from, '') = '' OR valid_from <= ?)
+         ORDER BY id DESC`
       )
-      .all() as SiteContentData["coupons"]
+      .all(today, today) as SiteContentData["coupons"]
   );
   const notifications = toPlain(
     db

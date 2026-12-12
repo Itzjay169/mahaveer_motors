@@ -6,7 +6,7 @@ import { getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: ["users:read", "users:manage"] });
   if (guard instanceof NextResponse) return guard;
 
   const db = getDb();
@@ -136,8 +136,36 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true }, { headers: guard.headers });
   }
 
+  if (d.type === "role") {
+    // a role edit without a permission list used to fall through and modify a *user* with that id
+    return jsonError("Permissions list is required to edit a role", 400, guard.headers);
+  }
+
   if (d.id === guard.user.id && d.status && d.status !== "active") {
     return jsonError("Cannot suspend or block your own active admin account", 400, guard.headers);
+  }
+  if (d.id === guard.user.id && d.role && d.role !== guard.user.role) {
+    return jsonError("You cannot change your own role", 400, guard.headers);
+  }
+
+  const target = db.prepare("SELECT role FROM users WHERE id = ?").get(d.id) as
+    | { role: string }
+    | undefined;
+  if (!target) return jsonError("User not found", 404, guard.headers);
+
+  // The platform must never end up with no active Super Admin (nobody could fix it afterwards)
+  const losingSuperAdmin =
+    target.role === "super_admin" &&
+    ((d.role && d.role !== "super_admin") || (d.status && d.status !== "active"));
+  if (losingSuperAdmin) {
+    const others = (
+      db
+        .prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'super_admin' AND status = 'active' AND id != ?")
+        .get(d.id) as { count: number }
+    ).count;
+    if (others === 0) {
+      return jsonError("At least one active Super Admin must remain", 400, guard.headers);
+    }
   }
 
   db.prepare(

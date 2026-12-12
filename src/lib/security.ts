@@ -2,24 +2,64 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "./db";
 
-// Lock #7: Strict XSS sanitization for plain text & safe limited HTML description
+// Lock #7: Input hygiene for plain-text fields and the limited-HTML car description.
+//
+// IMPORTANT: plain-text fields are stored exactly as typed (minus control characters).
+// They are NOT HTML-escaped here: React already escapes every value it renders, so
+// escaping on the way in only produced visible "&amp;" / "&#x27;" in names, features and
+// messages (and compounded on every edit). Never render stored text with
+// dangerouslySetInnerHTML - the only field that is, is the description, which goes
+// through sanitizeRichHtml() below.
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
 export function sanitizePlainText(input: string): string {
-  return input
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#x27;");
+  return input.replace(CONTROL_CHARS, "").trim();
 }
 
-export function stripDangerousHtml(html: string): string {
-  // Strip script/iframe/object/embed/svg event handlers and javascript: URIs
-  return html
-    .replace(/<\s*(script|iframe|object|embed|style|link|meta)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, "")
-    .replace(/<\s*(script|iframe|object|embed|style|link|meta)[^>]*\/?>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(['"]).*?\1/gi, "")
-    .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, "")
-    .replace(/javascript\s*:/gi, "");
+/**
+ * Reverses the old HTML-escaping that earlier versions applied before saving, so rows
+ * written by those versions read correctly (also unwinds values escaped several times).
+ */
+export function decodeLegacyEntities(input: string): string {
+  let current = input;
+  for (let i = 0; i < 6; i++) {
+    const next = current
+      .replaceAll("&lt;", "<")
+      .replaceAll("&gt;", ">")
+      .replaceAll("&quot;", '"')
+      .replaceAll("&#x27;", "'")
+      .replaceAll("&amp;", "&");
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+const RICH_TEXT_TAGS = "p|br|strong|b|em|i|u|ul|ol|li|h3|h4|blockquote";
+const RICH_TAG_RE = new RegExp(
+  `&lt;(\\/?)(${RICH_TEXT_TAGS})(?:\\s+[^&]*?)?\\s*\\/?&gt;`,
+  "gi"
+);
+
+/**
+ * Allow-list sanitiser for the car description (rendered with dangerouslySetInnerHTML).
+ * Everything is escaped first, then only a few bare formatting tags are switched back on
+ * (attributes are always dropped). Anything else - script, img, svg, iframe, event
+ * handlers, javascript: links, malformed tags - stays inert, escaped text.
+ */
+export function sanitizeRichHtml(html: string | null | undefined): string {
+  if (!html) return "";
+  const escaped = html
+    .replace(CONTROL_CHARS, "")
+    // escape "&" unless it already starts a well-formed entity (avoids "&amp;amp;")
+    .replace(/&(?!(?:[a-zA-Z][a-zA-Z0-9]{1,31}|#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6});)/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  return escaped.replace(RICH_TAG_RE, (_match, closing: string, tag: string) => {
+    const name = tag.toLowerCase();
+    if (name === "br") return closing ? "" : "<br>";
+    return closing ? `</${name}>` : `<${name}>`;
+  });
 }
 
 // Lock #10: Strict Origin/CORS check (no wildcard with credentials)

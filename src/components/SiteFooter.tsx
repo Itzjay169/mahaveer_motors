@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
+import { buildTelUrl, formatPhoneDisplay } from "@/lib/format";
 
 interface SiteFooterProps {
   content: SiteContentData | null;
@@ -133,17 +134,17 @@ export function SiteFooter({ content }: SiteFooterProps) {
               <Phone className="w-4 h-4 text-[#FACC15] shrink-0" />
               <span>
                 <a
-                  href={`tel:+91${company?.primaryPhone || "7751899701"}`}
+                  href={buildTelUrl(company?.primaryPhone || "7751899701")}
                   className="hover:text-white"
                 >
-                  +91 {company?.primaryPhone || "7751899701"}
+                  {formatPhoneDisplay(company?.primaryPhone || "7751899701")}
                 </a>
                 {", "}
                 <a
-                  href={`tel:+91${company?.secondaryPhone || "8249260969"}`}
+                  href={buildTelUrl(company?.secondaryPhone || "8249260969")}
                   className="hover:text-white"
                 >
-                  +91 {company?.secondaryPhone || "8249260969"}
+                  {formatPhoneDisplay(company?.secondaryPhone || "8249260969")}
                 </a>
               </span>
             </li>

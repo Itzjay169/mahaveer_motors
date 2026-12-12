@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Cog,
   FileCheck2,
-  Fuel,
   Gauge,
   MessageCircle,
   Palette,
@@ -19,7 +18,14 @@ import {
   Star,
 } from "lucide-react";
 import { CarItem, SiteContentData } from "@/lib/types";
-import { buildWhatsAppUrl, calculateMonthlyEmi, formatINR } from "@/lib/format";
+import {
+  buildTelUrl,
+  buildWhatsAppUrl,
+  calculateMonthlyEmi,
+  formatINR,
+  formatPhoneDisplay,
+  todayIso,
+} from "@/lib/format";
 import { StorefrontShell } from "./StorefrontShell";
 
 interface ReviewItem {
@@ -59,14 +65,18 @@ export function CarDetailsClient({
   const [bookPhone, setBookPhone] = useState("");
   const [bookEmail, setBookEmail] = useState("");
   const [bookType, setBookType] = useState<"test_drive" | "token_reservation">("test_drive");
-  const [bookDate, setBookDate] = useState("2026-12-15");
+  // Tomorrow, in India time. (A fixed default date of 2026-12-15 was baked in here, which is
+  // already in the past from 16 December onward.)
+  const [bookDate, setBookDate] = useState(() => todayIso(1));
   const [bookMsg, setBookMsg] = useState<string | null>(null);
+  const [bookOk, setBookOk] = useState(true);
 
   // Review state
   const [revName, setRevName] = useState("");
   const [revRating, setRevRating] = useState(5);
   const [revComment, setRevComment] = useState("");
   const [revStatus, setRevStatus] = useState<string | null>(null);
+  const [revOk, setRevOk] = useState(true);
 
   const waNumber = content.settings.whatsapp_config?.whatsappNumber || "917751899701";
   const primaryPhone = content.settings.company_profile?.primaryPhone || "7751899701";
@@ -81,52 +91,66 @@ export function CarDetailsClient({
   const submitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
     setBookMsg(null);
-    const res = await fetch("/api/bookings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        carId: car.id,
-        customerName: bookName,
-        customerPhone: bookPhone,
-        customerEmail: bookEmail,
-        bookingType: bookType,
-        scheduledDate: bookDate,
-        tokenAmount: bookType === "token_reservation" ? 11000 : 0,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setBookMsg(
-        `Confirmed! Reference ${data.bookingCode}. Our Pandara showroom team will confirm your ${bookType === "token_reservation" ? "₹11,000 refundable reservation" : "test drive"} slot.`
-      );
-      setBookName("");
-      setBookPhone("");
-      setBookEmail("");
-    } else {
-      setBookMsg(data.error || "Unable to complete booking.");
+    try {
+      const res = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          carId: car.id,
+          customerName: bookName,
+          customerPhone: bookPhone,
+          customerEmail: bookEmail,
+          bookingType: bookType,
+          scheduledDate: bookDate,
+          tokenAmount: bookType === "token_reservation" ? 11000 : 0,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setBookOk(true);
+        setBookMsg(
+          `Request received! Reference ${data.bookingCode}. Our Pandara showroom team will contact you to confirm your ${bookType === "token_reservation" ? "₹11,000 refundable token reservation" : "test drive"} slot.`
+        );
+        setBookName("");
+        setBookPhone("");
+        setBookEmail("");
+      } else {
+        setBookOk(false);
+        setBookMsg(data.error || "Unable to complete booking.");
+      }
+    } catch {
+      setBookOk(false);
+      setBookMsg("Network error. Please check your connection and try again.");
     }
   };
 
   const submitReview = async (e: React.FormEvent) => {
     e.preventDefault();
     setRevStatus(null);
-    const res = await fetch("/api/reviews", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        carId: car.id,
-        authorName: revName,
-        rating: revRating,
-        comment: revComment,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setRevStatus(data.message);
-      setRevName("");
-      setRevComment("");
-    } else {
-      setRevStatus(data.error || "Could not submit review.");
+    try {
+      const res = await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          carId: car.id,
+          authorName: revName,
+          rating: revRating,
+          comment: revComment,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setRevOk(true);
+        setRevStatus(data.message);
+        setRevName("");
+        setRevComment("");
+      } else {
+        setRevOk(false);
+        setRevStatus(data.error || "Could not submit review.");
+      }
+    } catch {
+      setRevOk(false);
+      setRevStatus("Network error. Please check your connection and try again.");
     }
   };
 
@@ -145,8 +169,22 @@ export function CarDetailsClient({
       title: "Engine",
       icon: Cog,
       rows: [
-        ["Engine CC", car.engineCc ? `${car.engineCc} cc` : "Electric Motor"],
-        ["Cylinders", car.cylinders ? `${car.cylinders} Cylinders` : "N/A (EV)"],
+        [
+          "Engine CC",
+          car.engineCc
+            ? `${car.engineCc} cc`
+            : car.fuelType === "Electric"
+              ? "Electric Motor"
+              : "Not specified",
+        ],
+        [
+          "Cylinders",
+          car.cylinders
+            ? `${car.cylinders} Cylinders`
+            : car.fuelType === "Electric"
+              ? "N/A (EV)"
+              : "Not specified",
+        ],
         ["Max Power", car.power || "Verified Stock"],
         ["Peak Torque", car.torque || "Verified Stock"],
       ],
@@ -387,7 +425,12 @@ export function CarDetailsClient({
                   Submit Review
                 </button>
                 {revStatus && (
-                  <p className="text-xs font-semibold text-emerald-700">{revStatus}</p>
+                  <p
+                    role={revOk ? "status" : "alert"}
+                    className={`text-xs font-semibold ${revOk ? "text-emerald-700" : "text-red-700"}`}
+                  >
+                    {revStatus}
+                  </p>
                 )}
               </form>
             </div>
@@ -446,11 +489,11 @@ export function CarDetailsClient({
                   Enquire on WhatsApp
                 </a>
                 <a
-                  href={`tel:+91${primaryPhone}`}
+                  href={buildTelUrl(primaryPhone)}
                   className="min-h-[48px] rounded-xl bg-[#0B2559] hover:bg-[#06183D] text-white font-bold text-sm flex items-center justify-center gap-2 transition"
                 >
                   <Phone className="w-4 h-4" />
-                  Call {primaryPhone}
+                  Call {formatPhoneDisplay(primaryPhone)}
                 </a>
               </div>
 
@@ -563,6 +606,7 @@ export function CarDetailsClient({
                     <input
                       type="date"
                       required
+                      min={todayIso()}
                       value={bookDate}
                       onChange={(e) => setBookDate(e.target.value)}
                       className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm"
@@ -584,7 +628,14 @@ export function CarDetailsClient({
                       : "Schedule Pandara Test Drive"}
                   </button>
                   {bookMsg && (
-                    <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                    <p
+                      role={bookOk ? "status" : "alert"}
+                      className={`text-xs font-semibold rounded-xl p-3 border ${
+                        bookOk
+                          ? "text-emerald-700 bg-emerald-50 border-emerald-200"
+                          : "text-red-700 bg-red-50 border-red-200"
+                      }`}
+                    >
                       {bookMsg}
                     </p>
                   )}

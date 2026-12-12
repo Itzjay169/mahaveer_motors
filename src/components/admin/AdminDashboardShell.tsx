@@ -41,21 +41,61 @@ interface AdminUser {
   name: string;
   email: string;
   role: string;
+  permissions: string[];
 }
 
-const NAV_TABS = [
+// `perms` lists the role permissions that unlock a tab (any one is enough). Tabs without
+// `perms` are open to every staff role. The API enforces the same permissions - hiding the
+// tab just avoids showing an empty screen full of "403" responses.
+const NAV_TABS: Array<{ id: string; label: string; icon: typeof BarChart3; perms?: string[] }> = [
   { id: "overview", label: "Dashboard & Analytics", icon: BarChart3 },
-  { id: "cars", label: "Cars & Featured", icon: CarFront },
-  { id: "cms", label: "CMS, Banners & WhatsApp", icon: Layers },
-  { id: "offers", label: "Offers, Popups & Coupons", icon: BadgePercent },
-  { id: "bookings", label: "Bookings & Enquiries", icon: Calendar },
-  { id: "payments", label: "Payments & Refunds", icon: CreditCard },
-  { id: "users", label: "Users, Roles & Sessions", icon: Users },
-  { id: "vendors", label: "Vendors & Partners", icon: Building2 },
-  { id: "support", label: "Tickets & Moderation", icon: LifeBuoy },
+  { id: "cars", label: "Cars & Featured", icon: CarFront, perms: ["cars:read", "cars:write"] },
+  {
+    id: "cms",
+    label: "CMS, Banners & WhatsApp",
+    icon: Layers,
+    perms: ["banners:manage", "gallery:manage", "categories:manage"],
+  },
+  {
+    id: "offers",
+    label: "Offers, Popups & Coupons",
+    icon: BadgePercent,
+    perms: ["offers:manage", "coupons:manage"],
+  },
+  {
+    id: "bookings",
+    label: "Bookings & Enquiries",
+    icon: Calendar,
+    perms: ["bookings:read", "bookings:manage", "enquiries:manage"],
+  },
+  {
+    id: "payments",
+    label: "Payments & Refunds",
+    icon: CreditCard,
+    perms: ["payments:read", "payments:refund"],
+  },
+  {
+    id: "users",
+    label: "Users, Roles & Sessions",
+    icon: Users,
+    perms: ["users:read", "users:manage"],
+  },
+  { id: "vendors", label: "Vendors & Partners", icon: Building2, perms: ["vendors:manage"] },
+  {
+    id: "support",
+    label: "Tickets & Moderation",
+    icon: LifeBuoy,
+    perms: ["tickets:manage", "moderation:manage"],
+  },
   { id: "notifications", label: "Alerts, Reports & Audit", icon: Bell },
   { id: "settings", label: "Flags, Version & Profile", icon: Settings },
 ];
+
+function canAccess(user: AdminUser, perms?: string[]): boolean {
+  if (!perms || perms.length === 0) return true;
+  if (user.role === "super_admin" || user.permissions.includes("*")) return true;
+  return perms.some((perm) => user.permissions.includes(perm));
+}
 
 export function AdminDashboardShell({ user }: { user: AdminUser }) {
   const [activeTab, setActiveTab] = useState("overview");
@@ -87,62 +127,39 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
   });
 
   const refreshAll = useCallback(async () => {
-    const [
-      ovRes,
-      carsRes,
-      cmsRes,
-      cpRes,
-      bkRes,
-      enqRes,
-      txRes,
-      usrRes,
-      sesRes,
-      vndRes,
-      tktRes,
-      revRes,
-      ntfRes,
-      audRes,
-      flgRes,
-    ] = await Promise.all([
-      fetch("/api/admin/overview"),
-      fetch("/api/cars?includeAll=true"),
-      fetch("/api/admin/content"),
-      fetch("/api/admin/coupons"),
-      fetch("/api/bookings"),
-      fetch("/api/enquiries"),
-      fetch("/api/admin/transactions"),
-      fetch("/api/admin/users"),
-      fetch("/api/admin/sessions"),
-      fetch("/api/admin/vendors"),
-      fetch("/api/tickets"),
-      fetch("/api/reviews?all=true"),
-      fetch("/api/admin/notifications"),
-      fetch("/api/admin/audit"),
-      fetch("/api/admin/flags"),
+    // Each section loads on its own: one failing request (or a section this role may not
+    // see) no longer blocks the rest of the dashboard.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- payloads come from our own admin API
+    const load = async (url: string, apply: (data: any) => void, perms?: string[]) => {
+      if (!canAccess(user, perms)) return;
+      const res = await fetch(url);
+      if (res.ok) apply(await res.json());
+    };
+    await Promise.allSettled([
+      load("/api/admin/overview", (d) => setOverview(d)),
+      load("/api/cars?includeAll=true", (d) => setCars(d.cars || []), ["cars:read", "cars:write"]),
+      load("/api/admin/content", (d) => setCmsData(d)),
+      load("/api/admin/coupons", (d) => setCoupons(d.coupons || []), ["offers:manage", "coupons:manage"]),
+      load("/api/bookings", (d) => setBookings(d.bookings || []), ["bookings:read", "bookings:manage"]),
+      load("/api/enquiries", (d) => setEnquiries(d.enquiries || []), ["enquiries:manage"]),
+      load("/api/admin/transactions", (d) => setTransactions(d.transactions || []), ["payments:read", "payments:refund"]),
+      load("/api/admin/users", (d) => setUsersData(d), ["users:read", "users:manage"]),
+      load("/api/admin/sessions", (d) => setSessionsData(d), ["users:manage"]),
+      load("/api/admin/vendors", (d) => setVendors(d.vendors || []), ["vendors:manage"]),
+      load("/api/tickets", (d) => setTickets(d.tickets || []), ["tickets:manage"]),
+      load("/api/reviews?all=true", (d) => setReviews(d.reviews || []), ["moderation:manage"]),
+      load("/api/admin/notifications", (d) => setNotifications(d.notifications || [])),
+      load("/api/admin/audit", (d) => setAuditLogs(d.logs || []), ["users:manage"]),
+      load("/api/admin/flags", (d) => setFlagsData(d)),
     ]);
-
-    if (ovRes.ok) setOverview(await ovRes.json());
-    if (carsRes.ok) {
-      const cd = await carsRes.json();
-      setCars(cd.cars || []);
-    }
-    if (cmsRes.ok) setCmsData(await cmsRes.json());
-    if (cpRes.ok) setCoupons((await cpRes.json()).coupons || []);
-    if (bkRes.ok) setBookings((await bkRes.json()).bookings || []);
-    if (enqRes.ok) setEnquiries((await enqRes.json()).enquiries || []);
-    if (txRes.ok) setTransactions((await txRes.json()).transactions || []);
-    if (usrRes.ok) setUsersData(await usrRes.json());
-    if (sesRes.ok) setSessionsData(await sesRes.json());
-    if (vndRes.ok) setVendors((await vndRes.json()).vendors || []);
-    if (tktRes.ok) setTickets((await tktRes.json()).tickets || []);
-    if (revRes.ok) setReviews((await revRes.json()).reviews || []);
-    if (ntfRes.ok) setNotifications((await ntfRes.json()).notifications || []);
-    if (audRes.ok) setAuditLogs((await audRes.json()).logs || []);
-    if (flgRes.ok) setFlagsData(await flgRes.json());
-  }, []);
+  }, [user]);
 
   useEffect(() => {
-    refreshAll();
+    // started from a timer (not synchronously) so the first render is never blocked
+    const timer = setTimeout(() => {
+      void refreshAll();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [refreshAll]);
 
   const signOut = async () => {
@@ -150,9 +167,13 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
     window.location.reload();
   };
 
-  const SidebarList = () => (
+  const visibleTabs = NAV_TABS.filter((tab) => canAccess(user, tab.perms));
+
+  // A plain render function (not a <SidebarList /> component): a component created inside
+  // another component is a new type on every render, so React rebuilt the whole menu each time.
+  const renderSidebar = () => (
     <nav className="space-y-1 p-3">
-      {NAV_TABS.map((item) => {
+      {visibleTabs.map((item) => {
         const active = activeTab === item.id;
         return (
           <button
@@ -194,7 +215,7 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">
-          <SidebarList />
+          {renderSidebar()}
         </div>
         <div className="p-4 border-t border-white/10 space-y-2 text-xs">
           <div className="text-slate-300">
@@ -268,9 +289,14 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
               onRefresh={refreshAll}
             />
           )}
-          {activeTab === "cms" && (
-            <CmsSettingsTab cmsData={cmsData} onRefresh={refreshAll} />
-          )}
+          {activeTab === "cms" &&
+            (cmsData ? (
+              <CmsSettingsTab cmsData={cmsData} onRefresh={refreshAll} />
+            ) : (
+              // The form copies the saved settings when it first renders, so wait for them -
+              // otherwise saving would overwrite the real contact details with placeholders.
+              <p className="text-sm text-slate-500">Loading site settings…</p>
+            ))}
           {activeTab === "offers" && (
             <OffersCouponsTab
               offers={cmsData?.offers || []}
@@ -316,6 +342,9 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
           )}
           {activeTab === "settings" && (
             <FlagsVersionProfileTab
+              // the version form copies its values on first render - re-create it once the saved
+              // policy has loaded instead of letting "save" overwrite it with built-in defaults
+              key={flagsData.versionConfig ? "loaded" : "pending"}
               flags={flagsData.flags}
               versionConfig={flagsData.versionConfig}
               userEmail={user.email}
@@ -341,7 +370,7 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto">
-              <SidebarList />
+              {renderSidebar()}
             </div>
           </div>
         </div>

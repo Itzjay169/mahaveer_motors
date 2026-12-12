@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Building2, Calendar, CreditCard, RotateCcw } from "lucide-react";
 import { formatINR } from "@/lib/format";
+import { callApi, Notice, NoticeBanner } from "./adminApi";
 
 export interface BookingAdminRow {
   id: number;
@@ -72,31 +73,27 @@ export function BookingsEnquiriesTab({
   onRefresh: () => void;
 }) {
   const [notes, setNotes] = useState<Record<number, string>>({});
+  const [notice, setNotice] = useState<Notice>(null);
 
   const updateBooking = async (id: number, status: string) => {
-    await fetch("/api/bookings", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id,
-        status,
-        resolutionNotes: notes[id] || undefined,
-      }),
+    const result = await callApi("/api/bookings", "PATCH", {
+      id,
+      status,
+      resolutionNotes: notes[id] || undefined,
     });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the booking." });
     onRefresh();
   };
 
   const updateEnquiry = async (id: number, status: string) => {
-    await fetch("/api/enquiries", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
-    });
+    const result = await callApi("/api/enquiries", "PATCH", { id, status });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the enquiry." });
     onRefresh();
   };
 
   return (
     <div className="space-y-8">
+      <NoticeBanner notice={notice} />
       {/* #7 Order / Booking Management */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">
         <h3 className="font-display font-bold text-lg text-[#0B2559] flex items-center gap-2">
@@ -207,31 +204,43 @@ export function PaymentsTab({
   const [commission, setCommission] = useState(1250);
   const [txnType, setTxnType] = useState("booking_token");
   const [method, setMethod] = useState("UPI");
+  const [notice, setNotice] = useState<Notice>(null);
 
   const addTxn = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/transactions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        customerName,
-        amount,
-        commissionAmount: commission,
-        txnType,
-        paymentMethod: method,
-      }),
+    const result = await callApi("/api/admin/transactions", "POST", {
+      customerName,
+      amount,
+      commissionAmount: commission,
+      txnType,
+      paymentMethod: method,
     });
+    if (!result.ok) {
+      setNotice({ ok: false, text: result.error || "Could not record the entry." });
+      return;
+    }
+    setNotice({ ok: true, text: "Entry recorded." });
     setCustomerName("");
     onRefresh();
   };
 
   const refundTxn = async (id: number) => {
-    const reason = prompt("Enter refund reason for audit record:") || "Customer requested cancellation";
-    await fetch("/api/admin/transactions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status: "refunded", refundReason: reason }),
+    const reason = prompt("Enter refund reason for audit record:");
+    // Cancel must really cancel - it used to go ahead and refund with a default reason
+    if (reason === null) return;
+    const result = await callApi("/api/admin/transactions", "PATCH", {
+      id,
+      status: "refunded",
+      refundReason: reason.trim() || "Customer requested cancellation",
     });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not refund the payment." });
+    onRefresh();
+  };
+
+  // Online bookings create a *pending* token; staff confirm it once the money has arrived
+  const settleTxn = async (id: number, status: "completed" | "failed") => {
+    const result = await callApi("/api/admin/transactions", "PATCH", { id, status });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the payment." });
     onRefresh();
   };
 
@@ -242,7 +251,7 @@ export function PaymentsTab({
           <CreditCard className="w-5 h-5 text-[#E63918]" />
           Payments, Refunds &amp; Commission Ledger (#3)
         </h3>
-        <form onSubmit={addTxn} className="grid sm:grid-cols-5 gap-2.5 text-sm">
+        <form onSubmit={addTxn} className="grid sm:grid-cols-6 gap-2.5 text-sm">
           <input
             required
             value={customerName}
@@ -274,6 +283,18 @@ export function PaymentsTab({
             <option value="refinance_payout">Re-Finance Payout</option>
             <option value="car_spa">Car Spa Invoice</option>
           </select>
+          <select
+            value={method}
+            onChange={(e) => setMethod(e.target.value)}
+            aria-label="Payment method"
+            className="min-h-[40px] px-3 rounded-xl border border-slate-200 bg-white"
+          >
+            <option value="UPI">UPI</option>
+            <option value="Cash">Cash</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Card">Card</option>
+            <option value="Cheque">Cheque</option>
+          </select>
           <button
             type="submit"
             className="min-h-[40px] rounded-xl bg-[#0B2559] text-white text-xs font-bold"
@@ -281,6 +302,7 @@ export function PaymentsTab({
             Record Entry
           </button>
         </form>
+        <NoticeBanner notice={notice} />
 
         <div className="space-y-2.5">
           {transactions.map((t) => (
@@ -311,11 +333,31 @@ export function PaymentsTab({
                   className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
                     t.status === "completed"
                       ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-800"
+                      : t.status === "refunded" || t.status === "failed"
+                        ? "bg-slate-200 text-slate-700"
+                        : "bg-amber-100 text-amber-800"
                   }`}
                 >
                   {t.status}
                 </span>
+                {t.status === "pending" && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => settleTxn(t.id, "completed")}
+                      className="min-h-[34px] px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 font-bold"
+                    >
+                      Confirm Paid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => settleTxn(t.id, "failed")}
+                      className="min-h-[34px] px-3 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold"
+                    >
+                      Mark Failed
+                    </button>
+                  </>
+                )}
                 {t.status === "completed" && (
                   <button
                     type="button"
@@ -346,13 +388,16 @@ export function VendorsTab({
   const [phone, setPhone] = useState("");
   const [city, setCity] = useState("Bhubaneswar");
 
+  const [notice, setNotice] = useState<Notice>(null);
+
   const addVendor = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/vendors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ companyName, contactPerson, phone, city }),
-    });
+    const result = await callApi("/api/admin/vendors", "POST", { companyName, contactPerson, phone, city });
+    if (!result.ok) {
+      setNotice({ ok: false, text: result.error || "Could not onboard the partner." });
+      return;
+    }
+    setNotice({ ok: true, text: "Partner onboarded." });
     setCompanyName("");
     setContactPerson("");
     setPhone("");
@@ -360,11 +405,10 @@ export function VendorsTab({
   };
 
   const patchVendor = async (id: number, body: Record<string, unknown>) => {
-    await fetch("/api/admin/vendors", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, ...body }),
-    });
+    // paying out is irreversible bookkeeping, so ask before doing it
+    if (body.settlePayout && !window.confirm("Mark this vendor's pending payout as paid?")) return;
+    const result = await callApi("/api/admin/vendors", "PATCH", { id, ...body });
+    setNotice(result.ok ? null : { ok: false, text: result.error || "Could not update the partner." });
     onRefresh();
   };
 
@@ -375,7 +419,7 @@ export function VendorsTab({
         Vendor &amp; Sourcing Partner Management (#13)
       </h3>
 
-      <form onSubmit={addVendor} className="grid sm:grid-cols-4 gap-2.5 text-sm">
+      <form onSubmit={addVendor} className="grid sm:grid-cols-5 gap-2.5 text-sm">
         <input
           required
           value={companyName}
@@ -397,6 +441,13 @@ export function VendorsTab({
           placeholder="Phone *"
           className="min-h-[42px] px-3 rounded-xl border border-slate-200"
         />
+        <input
+          required
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+          placeholder="City *"
+          className="min-h-[42px] px-3 rounded-xl border border-slate-200"
+        />
         <button
           type="submit"
           className="min-h-[42px] rounded-xl bg-[#E63918] text-white text-xs font-bold"
@@ -404,6 +455,7 @@ export function VendorsTab({
           Onboard Partner
         </button>
       </form>
+      <NoticeBanner notice={notice} />
 
       <div className="space-y-3">
         {vendors.map((v) => (

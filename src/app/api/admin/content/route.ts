@@ -1,9 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { requireAuth } from "@/lib/api-guard";
+import { GuardResult, requireAuth } from "@/lib/api-guard";
+import { hasPermission } from "@/lib/auth";
 import { getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib/security";
 import { slugify } from "@/lib/format";
 import { z } from "zod";
+
+// Each content section is guarded by the matching role permission. Before, any staff
+// account (even a support agent) could edit banners/categories or the site-wide settings.
+// Site-wide settings (company profile, WhatsApp number...) stay super-admin only ("*").
+const SECTION_PERMISSION: Record<string, string> = {
+  banner: "banners:manage",
+  offer: "offers:manage",
+  category: "categories:manage",
+  gallery: "gallery:manage",
+  settings: "*",
+};
+
+function denyUnlessAllowed(guard: GuardResult, section: string | undefined): NextResponse | null {
+  const needed = section ? SECTION_PERMISSION[section] : undefined;
+  if (!needed || hasPermission(guard.user, needed)) return null; // unknown sections are rejected by the caller
+  return jsonError("Insufficient role permissions", 403, guard.headers);
+}
+
+// Links and images typed into the CMS end up in href/src attributes: only site-relative
+// paths and http(s) URLs are accepted (blocks javascript: / data: style values).
+const SAFE_URL = /^(\/(?!\/)|https?:\/\/)/i;
+const safeUrl = (fallback: string, max = 300) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((v) => v === "" || SAFE_URL.test(v), "Links and images must start with / or https://")
+    .default(fallback);
+const isoDateOrEmpty = z
+  .string()
+  .trim()
+  .regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date must look like 2027-03-31")
+  .default("");
 
 export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true });
@@ -41,8 +75,8 @@ const createContentSchema = z.discriminatedUnion("section", [
     subtitle: z.string().trim().max(400).default(""),
     highlightBadge: z.string().trim().max(60).default("MAHAVEER CERTIFIED"),
     ctaText: z.string().trim().max(50).default("Explore Cars"),
-    ctaLink: z.string().trim().max(200).default("/cars"),
-    imageUrl: z.string().trim().max(300).default("/images/cars/fortuner.jpg"),
+    ctaLink: safeUrl("/cars", 200),
+    imageUrl: safeUrl("/images/cars/fortuner.jpg"),
   }),
   z.object({
     section: z.literal("offer"),
@@ -50,11 +84,12 @@ const createContentSchema = z.discriminatedUnion("section", [
     subtitle: z.string().trim().max(400).default(""),
     badgeText: z.string().trim().max(40).default("HOT DEAL"),
     discountLabel: z.string().trim().max(60).default(""),
-    imageUrl: z.string().trim().max(300).default("/images/cars/fortuner.jpg"),
+    imageUrl: safeUrl("/images/cars/fortuner.jpg"),
     ctaText: z.string().trim().max(50).default("Claim Offer"),
-    ctaLink: z.string().trim().max(200).default("/offers"),
+    ctaLink: safeUrl("/offers", 200),
     showAsPopup: z.boolean().default(false),
-    validUntil: z.string().trim().max(30).default("2026-12-31"),
+    // empty = no expiry (this used to default to a fixed 2026-12-31 date)
+    validUntil: isoDateOrEmpty,
   }),
   z.object({
     section: z.literal("category"),
@@ -66,7 +101,7 @@ const createContentSchema = z.discriminatedUnion("section", [
     section: z.literal("gallery"),
     title: z.string().trim().min(2).max(120),
     category: z.enum(["showroom", "car_spa", "deliveries", "workshop"]).default("showroom"),
-    imageUrl: z.string().trim().min(2).max(300),
+    imageUrl: safeUrl("", 300).refine((v) => v.length >= 2, "Image is required"),
     caption: z.string().trim().max(300).default(""),
   }),
 ]);
@@ -86,6 +121,8 @@ export async function POST(req: NextRequest) {
     return jsonError(parsed.error.issues[0]?.message || "Validation failed", 400, guard.headers);
   }
   const d = parsed.data;
+  const denied = denyUnlessAllowed(guard, d.section);
+  if (denied) return denied;
   const db = getDb();
 
   if (d.section === "banner") {
@@ -148,6 +185,12 @@ export async function POST(req: NextRequest) {
 
   if (d.section === "category") {
     const slug = slugify(d.name);
+    if (!slug) {
+      return jsonError("Category name must contain letters or numbers", 400, guard.headers);
+    }
+    if (db.prepare("SELECT 1 FROM categories WHERE slug = ? OR LOWER(name) = LOWER(?)").get(slug, d.name)) {
+      return jsonError("A category with this name already exists", 409, guard.headers);
+    }
     const res = db
       .prepare(
         `INSERT INTO categories (name, slug, icon, description, is_active) VALUES (?, ?, ?, ?, 1)`
@@ -200,6 +243,9 @@ export async function PATCH(req: NextRequest) {
     return jsonError("Invalid JSON", 400, guard.headers);
   }
 
+  const denied = denyUnlessAllowed(guard, body.section);
+  if (denied) return denied;
+
   const db = getDb();
 
   if (body.section === "settings" && body.key && body.value) {
@@ -212,11 +258,19 @@ export async function PATCH(req: NextRequest) {
     if (!allowedKeys.has(body.key)) {
       return jsonError("Unsupported settings key", 400, guard.headers);
     }
+    const serialized = JSON.stringify(body.value);
+    if (
+      typeof body.value !== "object" ||
+      Array.isArray(body.value) ||
+      serialized.length > 20_000
+    ) {
+      return jsonError("Settings must be a JSON object under 20 KB", 400, guard.headers);
+    }
     db.prepare(
       `INSERT INTO site_settings (key, value_json, updated_at)
        VALUES (?, ?, datetime('now'))
        ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`
-    ).run(body.key, JSON.stringify(body.value));
+    ).run(body.key, serialized);
 
     recordAuditLog({
       actorId: guard.user.id,
@@ -231,7 +285,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true }, { headers: guard.headers });
   }
 
-  if (body.id && body.section) {
+  if (Number.isInteger(body.id) && body.id && body.section) {
     const tableMap: Record<string, string> = {
       banner: "banners",
       offer: "offers",
@@ -287,10 +341,15 @@ export async function DELETE(req: NextRequest) {
     gallery: "gallery_items",
   };
   const table = body.section ? tableMap[body.section] : undefined;
-  if (!table || !body.id) return jsonError("Invalid delete request", 400, guard.headers);
+  if (!table || !Number.isInteger(body.id) || !body.id) {
+    return jsonError("Invalid delete request", 400, guard.headers);
+  }
+  const denied = denyUnlessAllowed(guard, body.section);
+  if (denied) return denied;
 
   const db = getDb();
-  db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(body.id);
+  const removed = db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(body.id);
+  if (removed.changes === 0) return jsonError("Item not found", 404, guard.headers);
 
   recordAuditLog({
     actorId: guard.user.id,

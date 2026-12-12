@@ -1,12 +1,138 @@
 import crypto from "node:crypto";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { getDb } from "./db";
 import { hashPassword } from "./auth";
+import { todayIso } from "./format";
+import { decodeLegacyEntities } from "./security";
 
 const globalSeedState = globalThis as unknown as { __mahaveerSeedDone?: boolean };
 
+function readMeta(db: DatabaseSync, key: string): string | undefined {
+  const row = db.prepare("SELECT value FROM app_meta WHERE key = ?").get(key) as
+    | { value: string }
+    | undefined;
+  return row?.value;
+}
+
+function writeMeta(db: DatabaseSync, key: string, value: string): void {
+  db.prepare(
+    `INSERT INTO app_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+  ).run(key, value);
+}
+
+/**
+ * Seeds the demo data exactly once per database. (It used to re-seed any table that was
+ * empty on every server start, so deleting all banners/offers/cars brought the demo
+ * rows back after a restart.) Runs in one transaction so concurrent workers cannot
+ * seed twice.
+ */
 export function ensureSeeded(): void {
   if (globalSeedState.__mahaveerSeedDone) return;
   const db = getDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (!readMeta(db, "seed_v1")) {
+      seedDefaults(db);
+      writeMeta(db, "seed_v1", new Date().toISOString());
+    }
+    migrateLegacyEscapedText(db);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  globalSeedState.__mahaveerSeedDone = true;
+}
+
+// Text columns that older versions HTML-escaped before saving ("Black &amp; Beige").
+const LEGACY_ENTITY_RE = /&(?:amp|lt|gt|quot|#x27);/;
+const LEGACY_ESCAPED_COLUMNS: Record<string, string[]> = {
+  cars: ["brand", "model", "variant", "power", "torque", "mileage", "exterior_color", "interior_color", "body_type", "registration_number", "insurance_status", "rc_status", "car_condition", "service_history"],
+  users: ["name", "phone"],
+  vendors: ["company_name", "contact_person", "phone", "email", "city"],
+  transactions: ["customer_name", "payment_method", "refund_reason"],
+  banners: ["title", "subtitle", "highlight_badge", "cta_text", "cta_link"],
+  offers: ["title", "subtitle", "badge_text", "discount_label", "cta_text", "cta_link", "valid_until"],
+  categories: ["name", "icon", "description"],
+  gallery_items: ["title", "caption"],
+  notifications: ["title", "body"],
+  coupons: ["code", "title", "valid_from", "valid_until"],
+  reviews: ["author_name", "comment", "flag_reason"],
+  enquiries: ["customer_name", "phone", "email", "message", "assigned_to", "notes"],
+  bookings: ["customer_name", "customer_phone", "customer_email", "scheduled_date", "dispute_reason", "resolution_notes"],
+  tickets: ["customer_name", "customer_phone", "customer_email", "subject", "assigned_to"],
+};
+
+function decodeJsonStrings(raw: string, keys: string[] | null): string {
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return raw;
+    const fixed = parsed.map((item) => {
+      if (typeof item === "string" && keys === null) return decodeLegacyEntities(item);
+      if (item && typeof item === "object" && keys) {
+        const copy = { ...(item as Record<string, unknown>) };
+        for (const k of keys) {
+          if (typeof copy[k] === "string") copy[k] = decodeLegacyEntities(copy[k] as string);
+        }
+        return copy;
+      }
+      return item;
+    });
+    return JSON.stringify(fixed);
+  } catch {
+    return raw;
+  }
+}
+
+function migrateLegacyEscapedText(db: DatabaseSync): void {
+  if (readMeta(db, "legacy_entities_v1")) return;
+
+  for (const [table, wanted] of Object.entries(LEGACY_ESCAPED_COLUMNS)) {
+    const existing = new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name)
+    );
+    const columns = wanted.filter((c) => existing.has(c));
+    if (columns.length === 0 || !existing.has("id")) continue;
+
+    const rows = db.prepare(`SELECT id, ${columns.join(", ")} FROM ${table}`).all() as Record<string, unknown>[];
+    const update = db.prepare(`UPDATE ${table} SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`);
+    for (const row of rows) {
+      let changed = false;
+      const values = columns.map((c) => {
+        const value = row[c];
+        if (typeof value === "string" && LEGACY_ENTITY_RE.test(value)) {
+          const decoded = decodeLegacyEntities(value);
+          if (decoded !== value) changed = true;
+          return decoded;
+        }
+        return value;
+      });
+      if (changed) update.run(...(values as SQLInputValue[]), row.id as number);
+    }
+  }
+
+  const jsonColumns: Array<{ table: string; column: string; keys: string[] | null }> = [
+    { table: "cars", column: "features_json", keys: null },
+    { table: "tickets", column: "messages_json", keys: ["sender", "text"] },
+  ];
+  for (const { table, column, keys } of jsonColumns) {
+    const rows = db.prepare(`SELECT id, ${column} AS raw FROM ${table}`).all() as { id: number; raw: string }[];
+    const update = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`);
+    for (const row of rows) {
+      if (typeof row.raw !== "string" || !LEGACY_ENTITY_RE.test(row.raw)) continue;
+      const fixed = decodeJsonStrings(row.raw, keys);
+      if (fixed !== row.raw) update.run(fixed, row.id);
+    }
+  }
+
+  writeMeta(db, "legacy_entities_v1", new Date().toISOString());
+}
+
+function seedDefaults(db: DatabaseSync): void {
+  // Demo promotions are valid from today for a year (they used to be hard-coded to 2026).
+  const validFrom = todayIso();
+  const validUntil = todayIso(365);
 
   const roleCount = (
     db.prepare("SELECT COUNT(*) AS count FROM roles").get() as { count: number }
@@ -544,7 +670,7 @@ export function ensureSeeded(): void {
       "View Discounted Cars",
       "/offers",
       1,
-      "2026-12-31"
+      validUntil
     );
     insertOffer.run(
       "Instant Re-Finance & RC Transfer Express",
@@ -555,7 +681,7 @@ export function ensureSeeded(): void {
       "Apply for Re-Finance",
       "/contact",
       0,
-      "2026-12-31"
+      validUntil
     );
   }
 
@@ -577,8 +703,8 @@ export function ensureSeeded(): void {
       25000,
       50,
       12,
-      "2026-01-01",
-      "2026-12-31"
+      validFrom,
+      validUntil
     );
     insertCoupon.run(
       "CARSPAFREE",
@@ -589,8 +715,8 @@ export function ensureSeeded(): void {
       12000,
       100,
       29,
-      "2026-01-01",
-      "2026-12-31"
+      validFrom,
+      validUntil
     );
   }
 
@@ -1036,5 +1162,4 @@ export function ensureSeeded(): void {
     `).run();
   }
 
-  globalSeedState.__mahaveerSeedDone = true;
 }

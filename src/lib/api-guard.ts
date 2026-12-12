@@ -14,9 +14,13 @@ export interface GuardResult {
   headers: Record<string, string>;
 }
 
+/**
+ * `permission` may be a single permission or a list; a list means "any of these".
+ * super_admin (and anyone holding "*") always passes.
+ */
 export async function requireAuth(
   req: NextRequest,
-  options?: { staffOnly?: boolean; permission?: string }
+  options?: { staffOnly?: boolean; permission?: string | string[] }
 ): Promise<GuardResult | NextResponse> {
   ensureSeeded();
   if (!isAllowedOrigin(req)) {
@@ -30,8 +34,11 @@ export async function requireAuth(
   if (options?.staffOnly && !isStaffRole(user.role)) {
     return jsonError("Staff access required", 403, headers);
   }
-  if (options?.permission && !hasPermission(user, options.permission)) {
-    return jsonError("Insufficient role permissions", 403, headers);
+  if (options?.permission) {
+    const anyOf = Array.isArray(options.permission) ? options.permission : [options.permission];
+    if (!anyOf.some((perm) => hasPermission(user, perm))) {
+      return jsonError("Insufficient role permissions", 403, headers);
+    }
   }
   return { user, headers };
 }

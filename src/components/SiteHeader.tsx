@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
-import { buildWhatsAppUrl } from "@/lib/format";
+import { buildTelUrl, buildWhatsAppUrl, formatPhoneDisplay } from "@/lib/format";
 
 interface SiteHeaderProps {
   content: SiteContentData | null;
@@ -86,11 +86,12 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
           </div>
           <div className="flex items-center gap-4">
             <a
-              href={`tel:+91${company?.primaryPhone || "7751899701"}`}
+              href={buildTelUrl(company?.primaryPhone || "7751899701")}
               className="inline-flex items-center gap-1 hover:text-[#FACC15] transition"
             >
               <Phone className="w-3 h-3" />
-              {company?.primaryPhone || "7751899701"} / {company?.secondaryPhone || "8249260969"}
+              {formatPhoneDisplay(company?.primaryPhone || "7751899701")} /{" "}
+              {formatPhoneDisplay(company?.secondaryPhone || "8249260969")}
             </a>
             <Link
               href="/admin"
@@ -307,11 +308,11 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
 
             <div className="p-4 border-t border-slate-200 space-y-2.5 bg-slate-50">
               <a
-                href={`tel:+91${company?.primaryPhone || "7751899701"}`}
+                href={buildTelUrl(company?.primaryPhone || "7751899701")}
                 className="w-full min-h-[46px] rounded-xl bg-[#0B2559] text-white font-semibold text-sm flex items-center justify-center gap-2"
               >
                 <Phone className="w-4 h-4" />
-                Call {company?.primaryPhone || "7751899701"}
+                Call {formatPhoneDisplay(company?.primaryPhone || "7751899701")}
               </a>
               <a
                 href={waHref}

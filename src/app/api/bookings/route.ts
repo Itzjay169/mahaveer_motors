@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";
-import { getSessionFromRequest, isStaffRole } from "@/lib/auth";
+import { getSessionFromRequest, hasPermission, isStaffRole } from "@/lib/auth";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { bookingSchema } from "@/lib/validation";
+import { carExists } from "@/lib/refs";
+import { todayIso } from "@/lib/format";
 import {
   checkRateLimit,
   generateCode,
@@ -23,6 +25,9 @@ export async function GET(req: NextRequest) {
 
   const db = getDb();
   if (isStaffRole(session.role)) {
+    if (!hasPermission(session, "bookings:read") && !hasPermission(session, "bookings:manage")) {
+      return jsonError("Insufficient role permissions", 403);
+    }
     const rows = db
       .prepare(
         `SELECT b.*, c.brand, c.model, c.variant, c.slug AS car_slug
@@ -61,43 +66,61 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
+  if (d.carId && !carExists(d.carId)) {
+    return jsonError("This vehicle is no longer available. Please pick another car.", 404);
+  }
+  if (d.scheduledDate < todayIso()) {
+    return jsonError("Please choose today's date or a later date.", 400);
+  }
+
   const session = await getSessionFromRequest(req);
   const db = getDb();
   const bookingCode = generateCode("BK");
 
-  const res = db
-    .prepare(
-      `INSERT INTO bookings (booking_code, car_id, user_id, customer_name, customer_phone, customer_email, booking_type, scheduled_date, token_amount, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
-    )
-    .run(
-      bookingCode,
-      d.carId ?? null,
-      session?.id ?? null,
-      sanitizePlainText(d.customerName),
-      sanitizePlainText(d.customerPhone),
-      sanitizePlainText(d.customerEmail),
-      d.bookingType,
-      sanitizePlainText(d.scheduledDate),
-      d.tokenAmount
-    );
+  // The booking and its token record are written together or not at all.
+  // A token is only a *request* until staff confirm the money arrived, so it starts as
+  // "pending" (it used to be stored as "completed", which inflated revenue with payments
+  // that never happened - any visitor could post a 5,00,000 token).
+  let bookingId: number;
+  db.exec("BEGIN");
+  try {
+    const res = db
+      .prepare(
+        `INSERT INTO bookings (booking_code, car_id, user_id, customer_name, customer_phone, customer_email, booking_type, scheduled_date, token_amount, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`
+      )
+      .run(
+        bookingCode,
+        d.carId ?? null,
+        session?.id ?? null,
+        sanitizePlainText(d.customerName),
+        sanitizePlainText(d.customerPhone),
+        sanitizePlainText(d.customerEmail),
+        d.bookingType,
+        d.scheduledDate,
+        d.tokenAmount
+      );
+    bookingId = Number(res.lastInsertRowid);
 
-  const bookingId = Number(res.lastInsertRowid);
-
-  if (d.tokenAmount > 0) {
-    const commission = Math.round(d.tokenAmount * 0.05);
-    db.prepare(
-      `INSERT INTO transactions (txn_code, booking_id, user_id, car_id, customer_name, amount, commission_amount, txn_type, payment_method, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'booking_token', 'UPI / Online', 'completed')`
-    ).run(
-      generateCode("TXN"),
-      bookingId,
-      session?.id ?? null,
-      d.carId ?? null,
-      sanitizePlainText(d.customerName),
-      d.tokenAmount,
-      commission
-    );
+    if (d.tokenAmount > 0) {
+      const commission = Math.round(d.tokenAmount * 0.05);
+      db.prepare(
+        `INSERT INTO transactions (txn_code, booking_id, user_id, car_id, customer_name, amount, commission_amount, txn_type, payment_method, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'booking_token', 'UPI / Online', 'pending')`
+      ).run(
+        generateCode("TXN"),
+        bookingId,
+        session?.id ?? null,
+        d.carId ?? null,
+        sanitizePlainText(d.customerName),
+        d.tokenAmount,
+        commission
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
   }
 
   recordAuditLog({
@@ -132,7 +155,7 @@ const patchBookingSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "bookings:manage" });
   if (guard instanceof NextResponse) return guard;
 
   const parsed = await parseValidatedBody(req, patchBookingSchema);
@@ -140,7 +163,7 @@ export async function PATCH(req: NextRequest) {
   const d = parsed.data;
 
   const db = getDb();
-  db.prepare(
+  const updateResult = db.prepare(
     `UPDATE bookings SET
       status = ?,
       dispute_reason = COALESCE(?, dispute_reason),
@@ -153,6 +176,9 @@ export async function PATCH(req: NextRequest) {
     d.resolutionNotes ? sanitizePlainText(d.resolutionNotes) : null,
     d.id
   );
+  if (updateResult.changes === 0) {
+    return jsonError("Booking not found", 404, guard.headers);
+  }
 
   recordAuditLog({
     actorId: guard.user.id,

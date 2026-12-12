@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Plus, Save, Trash2, Upload } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
+import { callApi, Notice, NoticeBanner } from "./adminApi";
 
 export function CmsSettingsTab({
   cmsData,
@@ -74,19 +75,17 @@ export function CmsSettingsTab({
   const [galImg, setGalImg] = useState("/images/cars/creta.jpg");
   const [galCap, setGalCap] = useState("");
 
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice>(null);
+
+  const fail = (result: { error?: string }, fallback: string) =>
+    setNotice({ ok: false, text: result.error || fallback });
 
   const saveSettingsGroup = async (key: string, value: unknown) => {
-    setSavedNotice(null);
-    const res = await fetch("/api/admin/content", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section: "settings", key, value }),
-    });
-    if (res.ok) {
-      setSavedNotice(`Saved ${key.replace("_", " ")} instantly!`);
-      onRefresh();
-    }
+    setNotice(null);
+    const result = await callApi("/api/admin/content", "PATCH", { section: "settings", key, value });
+    if (!result.ok) return fail(result, "Could not save these settings.");
+    setNotice({ ok: true, text: `Saved ${key.replace("_", " ")} instantly!` });
+    onRefresh();
   };
 
   const uploadSingle = async (
@@ -95,25 +94,29 @@ export function CmsSettingsTab({
   ) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const fd = new FormData();
-    fd.append("files", f);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (res.ok && data.urls?.[0]) cb(data.urls[0]);
+    try {
+      const fd = new FormData();
+      fd.append("files", f);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.urls?.[0]) cb(data.urls[0]);
+      else setNotice({ ok: false, text: data.error || "Image upload failed." });
+    } catch {
+      setNotice({ ok: false, text: "Image upload failed. Please check your connection." });
+    }
+    e.target.value = "";
   };
 
   const createBanner = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        section: "banner",
-        title: bannerTitle,
-        subtitle: bannerSub,
-        imageUrl: bannerImg,
-      }),
+    const result = await callApi("/api/admin/content", "POST", {
+      section: "banner",
+      title: bannerTitle,
+      subtitle: bannerSub,
+      imageUrl: bannerImg,
     });
+    if (!result.ok) return fail(result, "Could not create the banner.");
+    setNotice({ ok: true, text: "Banner created." });
     setBannerTitle("");
     setBannerSub("");
     onRefresh();
@@ -121,15 +124,13 @@ export function CmsSettingsTab({
 
   const createCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        section: "category",
-        name: catName,
-        description: catDesc,
-      }),
+    const result = await callApi("/api/admin/content", "POST", {
+      section: "category",
+      name: catName,
+      description: catDesc,
     });
+    if (!result.ok) return fail(result, "Could not create the category.");
+    setNotice({ ok: true, text: "Category created." });
     setCatName("");
     setCatDesc("");
     onRefresh();
@@ -137,47 +138,35 @@ export function CmsSettingsTab({
 
   const createGallery = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch("/api/admin/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        section: "gallery",
-        title: galTitle,
-        category: galCat,
-        imageUrl: galImg,
-        caption: galCap,
-      }),
+    const result = await callApi("/api/admin/content", "POST", {
+      section: "gallery",
+      title: galTitle,
+      category: galCat,
+      imageUrl: galImg,
+      caption: galCap,
     });
+    if (!result.ok) return fail(result, "Could not add the gallery item.");
+    setNotice({ ok: true, text: "Gallery item added." });
     setGalTitle("");
     setGalCap("");
     onRefresh();
   };
 
   const toggleItem = async (section: string, id: number, isActive: boolean) => {
-    await fetch("/api/admin/content", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section, id, isActive }),
-    });
+    const result = await callApi("/api/admin/content", "PATCH", { section, id, isActive });
+    if (!result.ok) fail(result, "Could not update the item.");
     onRefresh();
   };
 
   const deleteItem = async (section: string, id: number) => {
-    await fetch("/api/admin/content", {
-      method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ section, id }),
-    });
+    const result = await callApi("/api/admin/content", "DELETE", { section, id });
+    if (!result.ok) fail(result, "Could not delete the item.");
     onRefresh();
   };
 
   return (
     <div className="space-y-8">
-      {savedNotice && (
-        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800">
-          {savedNotice}
-        </div>
-      )}
+      <NoticeBanner notice={notice} />
 
       {/* 1. Contact, Owner & Social Settings */}
       <div className="rounded-2xl bg-white border border-slate-200 p-5 sm:p-6 space-y-4">

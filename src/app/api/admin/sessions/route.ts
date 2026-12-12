@@ -5,7 +5,7 @@ import { getClientIp, recordAuditLog } from "@/lib/security";
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  const guard = await requireAuth(req, { staffOnly: true });
+  const guard = await requireAuth(req, { staffOnly: true, permission: "users:manage" });
   if (guard instanceof NextResponse) return guard;
 
   const db = getDb();

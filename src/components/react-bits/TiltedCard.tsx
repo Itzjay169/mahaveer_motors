@@ -18,6 +18,9 @@ export function TiltedCard({
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0 });
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (typeof window !== "undefined" && !window.matchMedia("(pointer: fine)").matches) {
+      return;
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     const px = (e.clientX - rect.left) / rect.width;
     const py = (e.clientY - rect.top) / rect.height;

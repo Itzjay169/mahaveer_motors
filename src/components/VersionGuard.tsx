@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { RefreshCw, ShieldAlert } from "lucide-react";
+import { Dialog } from "@astryxdesign/core/Dialog";
 import { SiteContentData } from "@/lib/types";
 import { compareSemver } from "@/lib/format";
 
@@ -26,11 +27,21 @@ export function VersionGuard({
   }
 
   const isBlocking = versionConfig.force_update === 1 && needsUpdate;
-  if (!isBlocking && dismissed) return null;
+  const isOpen = isBlocking || !dismissed;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200 shadow-2xl p-6">
+    <Dialog
+      isOpen={isOpen}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen && !isBlocking) setDismissed(true);
+      }}
+      width={440}
+      padding={0}
+      purpose={isBlocking ? "required" : "info"}
+      aria-label={isBlocking ? "Mandatory App Update Required" : "New App Version Available"}
+      className="rounded-2xl bg-white border border-slate-200 shadow-2xl"
+    >
+      <div className="w-full bg-white text-slate-900 p-6">
         <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mb-4">
           <ShieldAlert className="w-6 h-6" />
         </div>
@@ -74,6 +85,6 @@ export function VersionGuard({
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

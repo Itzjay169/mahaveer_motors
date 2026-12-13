@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -15,6 +15,10 @@ import {
   User,
   X,
 } from "lucide-react";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { SiteContentData } from "@/lib/types";
 import { buildTelUrl, buildWhatsAppUrl, formatPhoneDisplay } from "@/lib/format";
 
@@ -28,6 +32,7 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [savedCount, setSavedCount] = useState(wishlistCount);
+  const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const syncWishlist = () => {
@@ -43,6 +48,24 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
     window.addEventListener("mm-wishlist-change", syncWishlist);
     return () => window.removeEventListener("mm-wishlist-change", syncWishlist);
   }, [wishlistCount]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setNotifOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [notifOpen]);
 
   const company = content?.settings.company_profile;
   const wa = content?.settings.whatsapp_config;
@@ -64,12 +87,16 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
   const maintenanceOn = content?.featureFlags?.maintenance_mode === true;
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-      {maintenanceOn && (
-        <div className="bg-amber-400 text-[#0B2559] text-xs font-semibold py-1.5 px-4 text-center">
-          Scheduled Showroom Catalog Sync in Progress — Live Enquiries & WhatsApp remain active!
-        </div>
-      )}
+    <>
+      <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
+        {maintenanceOn && (
+          <Banner
+            status="warning"
+            container="section"
+            title="Scheduled Showroom Catalog Sync in Progress"
+            description="Live Enquiries & WhatsApp remain active!"
+          />
+        )}
 
       {/* Top micro utility bar (desktop) */}
       <div className="hidden md:block bg-[#0B2559] text-white text-xs">
@@ -150,10 +177,14 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
         {/* Right Actions */}
         <div className="flex items-center gap-2">
           {/* Notification Bell (#4) */}
-          <div className="relative">
+          <div ref={notifRef} className="relative">
             <button
               type="button"
-              onClick={() => setNotifOpen((p) => !p)}
+              onClick={() => {
+                setMobileOpen(false);
+                setNotifOpen((p) => !p);
+              }}
+              aria-expanded={notifOpen}
               aria-label="Announcements and Notifications"
               className="relative min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center justify-center text-slate-700 transition"
             >
@@ -163,7 +194,7 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
               )}
             </button>
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white border border-slate-200 shadow-xl p-3 z-50">
+              <div className="fixed sm:absolute left-4 right-4 sm:left-auto sm:right-0 top-[4.25rem] sm:top-auto sm:mt-2 sm:w-80 rounded-2xl bg-white border border-slate-200 shadow-xl p-3 z-50">
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#0B2559]">
                     Showroom Updates
@@ -178,9 +209,7 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
                   </button>
                 </div>
                 {notifications.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-3 text-center">
-                    No new announcements.
-                  </p>
+                  <EmptyState isCompact title="No new announcements." />
                 ) : (
                   <div className="space-y-2 max-h-64 overflow-y-auto">
                     {notifications.map((n) => (
@@ -239,7 +268,11 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
           {/* Mobile Menu Trigger (>=44px tap target) */}
           <button
             type="button"
-            onClick={() => setMobileOpen(true)}
+            onClick={() => {
+              setNotifOpen(false);
+              setMobileOpen(true);
+            }}
+            aria-expanded={mobileOpen}
             aria-label="Open mobile menu"
             className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 bg-white flex items-center justify-center text-[#0B2559]"
           >
@@ -247,54 +280,64 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
           </button>
         </div>
       </div>
+    </header>
 
-      {/* Mobile Slide-Over Navigation Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden bg-slate-900/50 backdrop-blur-xs">
-          <div className="ml-auto w-80 max-w-[85vw] h-full bg-white shadow-2xl flex flex-col">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/images/brand/mm-logo.jpg"
-                  alt="MM Logo"
-                  className="w-9 h-9 rounded-full object-cover"
-                />
-                <div>
-                  <div className="font-display font-bold text-sm text-[#0B2559]">
-                    M/S Mahaveer Motors
-                  </div>
-                  <div className="text-[11px] text-slate-500">Pandara, Bhubaneswar</div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                aria-label="Close mobile menu"
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <nav className="p-4 space-y-1.5 flex-1 overflow-y-auto">
-              {navLinks.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="flex items-center gap-3 min-h-[48px] px-4 rounded-xl text-sm font-semibold text-slate-800 hover:bg-slate-100 hover:text-[#0B2559]"
-                >
-                  <CarFront className="w-4 h-4 text-[#E63918]" />
-                  {item.label}
-                </Link>
-              ))}
+    {/* Mobile Slide-Over Navigation Drawer (Astryx top-layer <dialog> outside <header>) */}
+    <Drawer
+      isOpen={mobileOpen}
+      onOpenChange={setMobileOpen}
+      side="end"
+      width={320}
+      label="Mobile Navigation Menu"
+      className="lg:hidden bg-white text-slate-900"
+    >
+      <Layout
+        header={
+          <DrawerHeader
+            title="M/S Mahaveer Motors"
+            subtitle="Pandara, Bhubaneswar"
+            hasDivider
+            onOpenChange={setMobileOpen}
+            startContent={
+              <img
+                src="/images/brand/mm-logo.jpg"
+                alt="MM Logo"
+                className="w-9 h-9 rounded-full object-cover shrink-0"
+              />
+            }
+          />
+        }
+        content={
+          <LayoutContent padding={3}>
+            <nav className="space-y-1.5" aria-label="Mobile navigation">
+              {navLinks.map((item) => {
+                const active =
+                  item.href === "/"
+                    ? pathname === "/"
+                    : pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center gap-3 min-h-[48px] px-4 rounded-xl text-sm font-semibold transition ${
+                      active
+                        ? "bg-red-50 text-[#E63918]"
+                        : "text-slate-800 hover:bg-slate-100 hover:text-[#0B2559]"
+                    }`}
+                  >
+                    <CarFront className="w-4 h-4 text-[#E63918] shrink-0" />
+                    {item.label}
+                  </Link>
+                );
+              })}
               <Link
                 href="/cars?saved=true"
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center justify-between min-h-[48px] px-4 rounded-xl text-sm font-semibold text-slate-800 hover:bg-slate-100"
               >
                 <span className="flex items-center gap-3">
-                  <Heart className="w-4 h-4 text-[#E63918]" />
+                  <Heart className="w-4 h-4 text-[#E63918] shrink-0" />
                   Saved Shortlisted Cars
                 </span>
                 {savedCount > 0 && (
@@ -308,20 +351,23 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center gap-3 min-h-[48px] px-4 rounded-xl text-sm font-semibold text-slate-800 hover:bg-slate-100"
               >
-                <User className="w-4 h-4 text-[#0B2559]" />
-                My Account & Bookings
+                <User className="w-4 h-4 text-[#0B2559] shrink-0" />
+                My Account &amp; Bookings
               </Link>
               <Link
                 href="/admin"
                 onClick={() => setMobileOpen(false)}
                 className="flex items-center gap-3 min-h-[48px] px-4 rounded-xl text-sm font-semibold text-[#0B2559] bg-slate-100"
               >
-                <ShieldCheck className="w-4 h-4 text-[#E63918]" />
+                <ShieldCheck className="w-4 h-4 text-[#E63918] shrink-0" />
                 Dealer Admin Panel
               </Link>
             </nav>
-
-            <div className="p-4 border-t border-slate-200 space-y-2.5 bg-slate-50">
+          </LayoutContent>
+        }
+        footer={
+          <LayoutFooter hasDivider padding={3} className="bg-slate-50">
+            <div className="space-y-2.5 w-full">
               <a
                 href={buildTelUrl(company?.primaryPhone || "7751899701")}
                 className="w-full min-h-[46px] rounded-xl bg-[#0B2559] text-white font-semibold text-sm flex items-center justify-center gap-2"
@@ -339,9 +385,10 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
                 Chat on WhatsApp
               </a>
             </div>
-          </div>
-        </div>
-      )}
-    </header>
+          </LayoutFooter>
+        }
+      />
+    </Drawer>
+    </>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Sparkles, X } from "lucide-react";
+import { Dialog } from "@astryxdesign/core/Dialog";
 import { SiteContentData } from "@/lib/types";
 
 export function OfferPopup({ content }: { content: SiteContentData | null }) {
@@ -26,7 +27,7 @@ export function OfferPopup({ content }: { content: SiteContentData | null }) {
     }
   }, [popupEnabled, popupOffer]);
 
-  if (!open || !popupOffer) return null;
+  if (!popupEnabled || !popupOffer) return null;
 
   const close = () => {
     try {
@@ -38,8 +39,18 @@ export function OfferPopup({ content }: { content: SiteContentData | null }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="relative max-w-md w-full rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden">
+    <Dialog
+      isOpen={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) close();
+      }}
+      width={440}
+      padding={0}
+      purpose="info"
+      aria-label={popupOffer.title}
+      className="rounded-3xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+    >
+      <div className="relative w-full bg-white text-slate-900">
         <button
           type="button"
           onClick={close}
@@ -92,6 +103,6 @@ export function OfferPopup({ content }: { content: SiteContentData | null }) {
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

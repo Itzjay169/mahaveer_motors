@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getPublicSiteContent } from "@/lib/server-content";
 import { StorefrontShell } from "@/components/StorefrontShell";
+import { GalleryCarousel } from "@/components/GalleryCarousel";
 import { CheckCircle2, MapPin, Phone, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -123,31 +124,7 @@ export default function AboutPage() {
           <h2 className="font-display font-bold text-xl sm:text-2xl text-[#0B2559] mb-4 sm:mb-5">
             Showroom &amp; Car Spa Gallery
           </h2>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
-            {content.gallery.map((g) => (
-              <div
-                key={g.id}
-                className="rounded-xl sm:rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs"
-              >
-                <div className="aspect-[4/3] bg-slate-100">
-                  <img
-                    src={g.image_url}
-                    alt={g.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="p-2.5 sm:p-3.5">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#E63918]">
-                    {g.category.replace("_", " ")}
-                  </span>
-                  <h3 className="font-display font-bold text-xs sm:text-sm text-[#0B2559] mt-0.5 line-clamp-2">
-                    {g.title}
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-500 mt-1 line-clamp-2">{g.caption}</p>
-                </div>
-              </div>
-            ))}
-          </div>
+          <GalleryCarousel items={content.gallery} />
         </div>
       </div>
     </StorefrontShell>

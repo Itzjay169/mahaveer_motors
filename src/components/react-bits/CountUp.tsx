@@ -26,21 +26,33 @@ export function CountUp({
     const el = elRef.current;
     if (!el) return;
 
+    const runAnimation = () => {
+      if (started.current) return;
+      started.current = true;
+      const startTime = performance.now();
+      const step = (now: number) => {
+        const progress = Math.min(1, (now - startTime) / durationMs);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        setValue(Math.round(eased * to));
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight && rect.bottom > 0) {
+      runAnimation();
+      return;
+    }
+
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting && !started.current) {
-          started.current = true;
-          const startTime = performance.now();
-          const step = (now: number) => {
-            const progress = Math.min(1, (now - startTime) / durationMs);
-            const eased = 1 - Math.pow(1 - progress, 3);
-            setValue(Math.round(eased * to));
-            if (progress < 1) requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
+        if (entries[0]?.isIntersecting) {
+          runAnimation();
+          observer.disconnect();
         }
       },
-      { threshold: 0.25 }
+      { threshold: 0.05 }
     );
 
     observer.observe(el);

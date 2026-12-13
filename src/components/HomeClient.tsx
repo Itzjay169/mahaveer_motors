@@ -21,10 +21,12 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { Carousel } from "@astryxdesign/core/Carousel";
+import { useSnapPaging } from "@astryxdesign/core/SnapPaging";
 import { CarItem, SiteContentData } from "@/lib/types";
 import { buildWhatsAppUrl, formatINR, formatPhoneDisplay } from "@/lib/format";
 import { StorefrontShell } from "./StorefrontShell";
-import { CarCard } from "./CarCard";
+import { CarCarousel } from "./CarCarousel";
 import { BlurText } from "./react-bits/BlurText";
 import { CountUp } from "./react-bits/CountUp";
 import { ShinyText } from "./react-bits/ShinyText";
@@ -39,6 +41,7 @@ interface HomeClientProps {
 
 export function HomeClient({ content, cars }: HomeClientProps) {
   const router = useRouter();
+  const advisorSnapPaging = useSnapPaging();
   const [heroTab, setHeroTab] = useState<"buy" | "sell">("buy");
 
   // Quick Search states
@@ -78,16 +81,15 @@ export function HomeClient({ content, cars }: HomeClientProps) {
   const waNumber = content.settings.whatsapp_config?.whatsappNumber || "917751899701";
 
   const activeBanner = content.banners[0];
-  const featuredCars = cars.filter((c) => c.isFeatured && c.status === "published");
-  const latestCars = cars.filter((c) => c.status === "published").slice(0, 6);
-  const discountedCars = cars.filter(
+  const publishedCars = cars.filter((c) => c.status === "published");
+  const featuredCars = publishedCars.filter((c) => c.isFeatured);
+  const discountedCars = publishedCars.filter(
     (c) =>
-      c.status === "published" &&
       c.discountedPrice &&
       c.discountedPrice > 0 &&
       c.discountedPrice < c.fixedPrice
   );
-  const heroCar = featuredCars[0] || latestCars[0];
+  const heroCar = featuredCars[0] || publishedCars[0];
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -554,17 +556,24 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                     {advisorResult.engine}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <Carousel
+                  gap={2}
+                  padding={0.5}
+                  hasButtons
+                  hasEdgeFade={false}
+                  hasSnap={advisorSnapPaging}
+                  label="AI Advisor Recommended Cars"
+                >
                   {advisorResult.recommendations.map((rec) => (
                     <Link
                       key={rec.id}
                       href={`/cars/${rec.slug}`}
-                      className="p-2.5 sm:p-3 rounded-xl border border-slate-200 hover:border-[#0B2559] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 transition bg-slate-50"
+                      className="w-[70vw] min-w-[220px] max-w-[280px] sm:w-[270px] shrink-0 p-3 rounded-xl border border-slate-200 hover:border-[#0B2559] flex items-center gap-3 transition bg-slate-50"
                     >
                       <img
                         src={rec.images[0]}
                         alt={rec.model}
-                        className="w-full h-24 sm:w-20 sm:h-14 rounded-lg object-cover shrink-0"
+                        className="w-20 h-14 rounded-lg object-cover shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="font-bold text-xs text-[#0B2559] truncate">
@@ -579,7 +588,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                       </div>
                     </Link>
                   ))}
-                </div>
+                </Carousel>
               </div>
             )}
           </div>
@@ -607,11 +616,11 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
-          {featuredCars.slice(0, 3).map((car) => (
-            <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
-          ))}
-        </div>
+        <CarCarousel
+          cars={featuredCars}
+          whatsappNumber={waNumber}
+          label="Featured Showroom Cars"
+        />
       </section>
       )}
 
@@ -664,11 +673,13 @@ export function HomeClient({ content, cars }: HomeClientProps) {
             </div>
           )}
 
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
-            {discountedCars.slice(0, 3).map((car) => (
-              <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
-            ))}
-          </div>
+          {discountedCars.length > 0 && (
+            <CarCarousel
+              cars={discountedCars}
+              whatsappNumber={waNumber}
+              label="Discounted Cars"
+            />
+          )}
         </div>
       </section>
       )}
@@ -693,11 +704,11 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
-          {latestCars.map((car) => (
-            <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
-          ))}
-        </div>
+        <CarCarousel
+          cars={publishedCars}
+          whatsappNumber={waNumber}
+          label="Latest Available Cars"
+        />
       </section>
 
       {/* 7. ABOUT US & OFFICIAL SHOWROOM IDENTITY SECTION */}

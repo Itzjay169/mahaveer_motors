@@ -1,6 +1,6 @@
 import { getPublicCars, getPublicSiteContent } from "@/lib/server-content";
 import { StorefrontShell } from "@/components/StorefrontShell";
-import { CarCard } from "@/components/CarCard";
+import { CarCarousel } from "@/components/CarCarousel";
 import { formatINR } from "@/lib/format";
 import { BadgePercent, Sparkles, Tag } from "lucide-react";
 
@@ -122,16 +122,16 @@ export default function OffersPage() {
           </div>
         )}
 
-        {/* Discounted Cars Grid */}
+        {/* Discounted Cars Carousel */}
         <div>
           <h2 className="font-display font-bold text-xl sm:text-2xl text-[#0B2559] mb-4 sm:mb-5">
             Discounted Certified Vehicles ({discountedCars.length})
           </h2>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
-            {discountedCars.map((car) => (
-              <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
-            ))}
-          </div>
+          <CarCarousel
+            cars={discountedCars}
+            whatsappNumber={waNumber}
+            label="Discounted Certified Vehicles"
+          />
         </div>
       </div>
     </StorefrontShell>

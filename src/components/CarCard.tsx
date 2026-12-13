@@ -45,7 +45,7 @@ export function CarCard({ car, whatsappNumber = "917751899701" }: CarCardProps) 
   const waHref = buildWhatsAppUrl(whatsappNumber, waMessage);
 
   return (
-    <SpotlightCard className="group rounded-xl sm:rounded-2xl bg-white border border-slate-200 hover:border-[#0B2559]/30 hover:shadow-lg transition-all duration-300 flex flex-col">
+    <SpotlightCard className="group h-full rounded-2xl bg-white border border-slate-200 hover:border-[#0B2559]/30 hover:shadow-lg transition-all duration-300 flex flex-col">
       {/* Media Container (Cars24 style) */}
       <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden">
         <Link href={`/cars/${car.slug}`} className="block w-full h-full">
@@ -56,27 +56,26 @@ export function CarCard({ car, whatsappNumber = "917751899701" }: CarCardProps) 
           />
         </Link>
 
-        {/* Top-left overlay badges (right-11/14 ensures zero overlap with Wishlist heart) */}
-        <div className="absolute top-2 left-2 right-11 sm:top-3 sm:left-3 sm:right-14 flex flex-wrap gap-1 sm:gap-1.5">
+        {/* Top-left overlay badges (right-14 ensures zero overlap with Wishlist heart) */}
+        <div className="absolute top-3 left-3 right-14 flex flex-wrap gap-1.5">
           {car.status === "sold" ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/90 text-white px-2 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[11px] font-bold tracking-wide">
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-900/90 text-white px-2.5 py-1 text-[11px] font-bold tracking-wide">
               SOLD OUT
             </span>
           ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#FACC15] text-[#0B2559] px-1.5 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[11px] font-extrabold shadow-xs">
-              <CheckCircle2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span className="sm:hidden">ASSURED</span>
-              <span className="hidden sm:inline">MAHAVEER ASSURED</span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#FACC15] text-[#0B2559] px-2.5 py-1 text-[11px] font-extrabold shadow-xs">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              MAHAVEER ASSURED
             </span>
           )}
           {car.isFeatured && car.status !== "sold" && (
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#0B2559] text-white px-2.5 py-1 text-[11px] font-bold">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#0B2559] text-white px-2.5 py-1 text-[11px] font-bold">
               <Sparkles className="w-3 h-3 text-[#FACC15]" />
               Featured
             </span>
           )}
           {hasDiscount && car.status !== "sold" && (
-            <span className="inline-flex items-center rounded-full bg-[#E63918] text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[11px] font-bold">
+            <span className="inline-flex items-center rounded-full bg-[#E63918] text-white px-2.5 py-1 text-[11px] font-bold">
               {discountPct}% OFF
             </span>
           )}
@@ -87,19 +86,19 @@ export function CarCard({ car, whatsappNumber = "917751899701" }: CarCardProps) 
           type="button"
           onClick={toggleSave}
           aria-label={saved ? "Remove from wishlist" : "Save car to wishlist"}
-          className={`absolute top-2 right-2 sm:top-3 sm:right-3 w-8 h-8 sm:min-w-[40px] sm:min-h-[40px] rounded-full flex items-center justify-center backdrop-blur-md transition shadow-xs ${
+          className={`absolute top-3 right-3 min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center backdrop-blur-md transition shadow-xs ${
             saved
               ? "bg-[#E63918] text-white"
               : "bg-white/90 text-slate-700 hover:text-[#E63918]"
           }`}
         >
-          <Heart className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${saved ? "fill-current" : ""}`} />
+          <Heart className={`w-4 h-4 ${saved ? "fill-current" : ""}`} />
         </button>
 
         {/* Bottom-left reg code + owner */}
-        <div className="absolute bottom-1.5 left-2 right-2 sm:bottom-2.5 sm:left-3 sm:right-3 flex items-center justify-between pointer-events-none">
+        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between pointer-events-none">
           {car.registrationNumber && (
-            <span className="rounded-md bg-slate-900/75 text-white px-1.5 py-0.5 sm:px-2 text-[9px] sm:text-[11px] font-semibold backdrop-blur-xs truncate max-w-full">
+            <span className="rounded-md bg-slate-900/75 text-white px-2 py-0.5 text-[11px] font-semibold backdrop-blur-xs truncate max-w-full">
               {car.registrationNumber.slice(0, 5) || "OD-02"} • {car.ownership}
             </span>
           )}
@@ -107,81 +106,78 @@ export function CarCard({ car, whatsappNumber = "917751899701" }: CarCardProps) 
       </div>
 
       {/* Content Container */}
-      <div className="p-2.5 sm:p-5 flex-1 flex flex-col justify-between gap-2.5 sm:gap-4">
+      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
         <div>
           <Link href={`/cars/${car.slug}`}>
-            <h3 className="font-display font-bold text-xs sm:text-lg text-[#0B2559] group-hover:text-[#E63918] transition line-clamp-1">
+            <h3 className="font-display font-bold text-base sm:text-lg text-[#0B2559] group-hover:text-[#E63918] transition line-clamp-1">
               {car.manufacturingYear} {car.brand} {car.model}
             </h3>
           </Link>
-          <p className="text-[10px] sm:text-xs font-medium text-slate-500 mt-0.5 line-clamp-1">
+          <p className="text-xs font-medium text-slate-500 mt-0.5 line-clamp-1">
             {car.variant} • {car.bodyType}
           </p>
 
           {/* Cars24-style compact spec pills */}
-          <div className="mt-2 sm:mt-3 flex flex-wrap gap-1 sm:gap-1.5 text-[10px] sm:text-[11px] font-semibold text-slate-700">
-            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 sm:px-2 sm:py-1 tabular-nums">
-              <Gauge className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+          <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-700">
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 tabular-nums">
+              <Gauge className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               {car.kmDriven.toLocaleString("en-IN")} km
             </span>
-            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 sm:px-2 sm:py-1">
-              <Fuel className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
+              <Fuel className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               {car.fuelType}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 sm:px-2 sm:py-1">
-              <Settings2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
+              <Settings2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               {car.transmission}
             </span>
             {car.engineCc > 0 && (
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 tabular-nums">
+              <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 tabular-nums">
                 {car.engineCc} cc
               </span>
             )}
-            <span className="hidden sm:inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
-              <Palette className="w-3.5 h-3.5 text-slate-500" />
+            <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
+              <Palette className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               {car.exteriorColor}
             </span>
           </div>
         </div>
 
         {/* Pricing + CTA Footer */}
-        <div className="pt-2.5 sm:pt-3 border-t border-slate-100">
-          <div className="flex items-end justify-between gap-2 mb-2 sm:mb-3">
+        <div className="pt-3 border-t border-slate-100">
+          <div className="flex items-end justify-between gap-2 mb-3">
             <div className="min-w-0">
-              <div className="flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
-                <span className="font-display font-extrabold text-sm sm:text-xl text-[#0B2559] tabular-nums">
+              <div className="flex items-baseline gap-2 flex-wrap">
+                <span className="font-display font-extrabold text-xl text-[#0B2559] tabular-nums">
                   {formatINR(activePrice)}
                 </span>
                 {hasDiscount && (
-                  <span className="text-[10px] sm:text-xs text-slate-400 line-through tabular-nums">
+                  <span className="text-xs text-slate-400 line-through tabular-nums">
                     {formatINR(car.fixedPrice)}
                   </span>
                 )}
               </div>
-              <p className="text-[10px] sm:text-[11px] font-semibold text-emerald-700 tabular-nums line-clamp-1">
-                EMI {formatINR(emi)}/mo
-                <span className="hidden sm:inline"> • Re-Finance Ready</span>
+              <p className="text-[11px] font-semibold text-emerald-700 tabular-nums line-clamp-1">
+                EMI from {formatINR(emi)}/mo • Re-Finance Ready
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <Link
               href={`/cars/${car.slug}`}
-              className="min-h-[38px] sm:min-h-[44px] px-1.5 rounded-lg sm:rounded-xl border border-[#0B2559] text-[#0B2559] hover:bg-[#0B2559] hover:text-white font-semibold text-[11px] sm:text-sm flex items-center justify-center transition"
+              className="min-h-[42px] px-2 rounded-xl border border-[#0B2559] text-[#0B2559] hover:bg-[#0B2559] hover:text-white font-semibold text-xs sm:text-sm flex items-center justify-center transition"
             >
-              <span className="sm:hidden">Details</span>
-              <span className="hidden sm:inline">View Details</span>
+              View Details
             </Link>
             <a
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[38px] sm:min-h-[44px] px-1.5 rounded-lg sm:rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white font-semibold text-[11px] sm:text-sm flex items-center justify-center gap-1 sm:gap-1.5 transition shadow-xs"
+              className="min-h-[42px] px-2 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition shadow-xs"
             >
-              <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="sm:hidden">Chat</span>
-              <span className="hidden sm:inline">WhatsApp</span>
+              <MessageCircle className="w-4 h-4 shrink-0" />
+              WhatsApp
             </a>
           </div>
         </div>

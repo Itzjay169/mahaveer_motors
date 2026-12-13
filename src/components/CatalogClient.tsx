@@ -4,14 +4,20 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Filter,
+  LayoutGrid,
+  MoveHorizontal,
   RotateCcw,
   Search,
   SlidersHorizontal,
-  X,
 } from "lucide-react";
+import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
+import { EmptyState } from "@astryxdesign/core/EmptyState";
+import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core/SegmentedControl";
 import { CarItem, SiteContentData } from "@/lib/types";
 import { StorefrontShell } from "./StorefrontShell";
 import { CarCard } from "./CarCard";
+import { CarCarousel } from "./CarCarousel";
 import { formatINR } from "@/lib/format";
 
 interface CatalogClientProps {
@@ -86,6 +92,7 @@ function CatalogView({
   );
   const [onlySaved, setOnlySaved] = useState(searchParams.get("saved") === "true");
   const [sort, setSort] = useState("latest");
+  const [viewMode, setViewMode] = useState<"slide" | "grid">("slide");
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [wishlistIds, setWishlistIds] = useState<number[]>([]);
 
@@ -488,10 +495,27 @@ function CatalogView({
             </button>
           </div>
 
-          <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
             <span className="text-xs font-bold text-slate-500">
               Showing {filteredCars.length} car{filteredCars.length === 1 ? "" : "s"}
             </span>
+            <SegmentedControl
+              value={viewMode}
+              onChange={(val) => setViewMode(val === "grid" ? "grid" : "slide")}
+              label="Car layout view mode"
+              size="sm"
+            >
+              <SegmentedControlItem
+                value="slide"
+                label="Slide"
+                icon={<MoveHorizontal className="w-3.5 h-3.5" />}
+              />
+              <SegmentedControlItem
+                value="grid"
+                label="Grid"
+                icon={<LayoutGrid className="w-3.5 h-3.5" />}
+              />
+            </SegmentedControl>
             <select
               aria-label="Sort vehicles"
               value={sort}
@@ -514,26 +538,32 @@ function CatalogView({
             {renderFilterControls()}
           </aside>
 
-          {/* Product Grid */}
-          <div className="lg:col-span-9">
+          {/* Product Display (Slide Carousel or Grid) */}
+          <div className="lg:col-span-9 min-w-0">
             {filteredCars.length === 0 ? (
-              <div className="rounded-2xl bg-white border border-slate-200 p-12 text-center space-y-3">
-                <p className="font-display font-bold text-lg text-[#0B2559]">
-                  No cars match your current filters
-                </p>
-                <p className="text-sm text-slate-500">
-                  Try widening your budget or clearing some filter selections.
-                </p>
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#0B2559] text-white text-sm font-bold"
-                >
-                  Reset All Filters
-                </button>
+              <div className="rounded-2xl bg-white border border-slate-200 p-8 sm:p-12">
+                <EmptyState
+                  title="No cars match your current filters"
+                  description="Try widening your budget or clearing some filter selections."
+                  actions={
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="min-h-[44px] px-5 rounded-xl bg-[#0B2559] text-white text-sm font-bold"
+                    >
+                      Reset All Filters
+                    </button>
+                  }
+                />
               </div>
+            ) : viewMode === "slide" ? (
+              <CarCarousel
+                cars={filteredCars}
+                whatsappNumber={waNumber}
+                label="Certified Used Cars Catalog"
+              />
             ) : (
-              <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
                 {filteredCars.map((car) => (
                   <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
                 ))}
@@ -543,27 +573,30 @@ function CatalogView({
         </div>
       </div>
 
-      {/* Mobile Slide-Over Filter Modal */}
-      {mobileFiltersOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden bg-slate-900/50 backdrop-blur-xs flex justify-end">
-          <div className="w-80 max-w-[90vw] h-full bg-white shadow-2xl flex flex-col">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-              <span className="font-display font-bold text-base text-[#0B2559]">
-                Filter Vehicles
-              </span>
-              <button
-                type="button"
-                onClick={() => setMobileFiltersOpen(false)}
-                aria-label="Close filters"
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto flex-1">
+      {/* Mobile Filter Drawer (Astryx top-layer <dialog>) */}
+      <Drawer
+        isOpen={mobileFiltersOpen}
+        onOpenChange={setMobileFiltersOpen}
+        side="end"
+        width={340}
+        label="Filter Vehicles"
+        className="lg:hidden bg-white text-slate-900"
+      >
+        <Layout
+          header={
+            <DrawerHeader
+              title="Filter Vehicles"
+              hasDivider
+              onOpenChange={setMobileFiltersOpen}
+            />
+          }
+          content={
+            <LayoutContent padding={4}>
               {renderFilterControls()}
-            </div>
-            <div className="p-4 border-t border-slate-200 bg-slate-50">
+            </LayoutContent>
+          }
+          footer={
+            <LayoutFooter hasDivider padding={4} className="bg-slate-50">
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen(false)}
@@ -571,10 +604,10 @@ function CatalogView({
               >
                 Show {filteredCars.length} Cars
               </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </LayoutFooter>
+          }
+        />
+      </Drawer>
     </StorefrontShell>
   );
 }

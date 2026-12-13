@@ -85,6 +85,8 @@ export async function POST(req: NextRequest) {
   const savedUrls: string[] = [];
   for (const { buffer, ext } of accepted) {
     const randomName = `${crypto.randomUUID()}.${ext}`;
+    // The upload folder is chosen at run time (UPLOAD_STORAGE_PATH), so tell Turbopack not to
+    // trace the whole project for this path (the same comment is used in lib/db.ts).
     const targetPath = path.join(/*turbopackIgnore: true*/ uploadDir, randomName);
     fs.writeFileSync(targetPath, buffer);
     savedUrls.push(`/api/uploads/${randomName}`);

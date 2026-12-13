@@ -63,7 +63,7 @@ export function sanitizeRichHtml(html: string | null | undefined): string {
 }
 
 // Lock #10: Strict Origin/CORS check (no wildcard with credentials)
-export function getAllowedOrigins(): string[] {
+function getAllowedOrigins(): string[] {
   const raw = process.env.ALLOWED_ORIGINS || "http://localhost:3000,http://127.0.0.1:3000";
   return raw
     .split(",")

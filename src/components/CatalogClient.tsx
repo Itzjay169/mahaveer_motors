@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Filter,
@@ -416,7 +416,7 @@ function CatalogView({
 
   return (
     <StorefrontShell content={content}>
-      <div className="bg-[#0B2559] text-white py-8 px-4 sm:px-6">
+      <div className="bg-[#0B2559] text-white py-6 sm:py-8 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl">
@@ -440,7 +440,7 @@ function CatalogView({
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8">
         {/* Top Quick Pills + Sort Bar (Cars24 style) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -533,7 +533,7 @@ function CatalogView({
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+              <div className="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-5">
                 {filteredCars.map((car) => (
                   <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
                 ))}

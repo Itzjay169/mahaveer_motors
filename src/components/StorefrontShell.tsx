@@ -13,18 +13,20 @@ interface StorefrontShellProps {
   content: SiteContentData;
   children: React.ReactNode;
   showOfferPopup?: boolean;
+  showFooter?: boolean;
 }
 
 export function StorefrontShell({
   content,
   children,
   showOfferPopup = false,
+  showFooter = false,
 }: StorefrontShellProps) {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
       <SiteHeader content={content} />
       <main className="flex-1">{children}</main>
-      <SiteFooter content={content} />
+      {showFooter && <SiteFooter content={content} />}
       <FloatingWhatsApp content={content} />
       <ConsentBanner enabled={content.featureFlags?.require_dpdp_consent !== false} />
       <VersionGuard versionConfig={content.versionConfig} />

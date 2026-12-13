@@ -205,10 +205,10 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           aria-hidden="true"
           className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_top_right,#E63918,transparent_45%)]"
         />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 pb-16 lg:py-14 relative z-10">
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-12 sm:pt-8 sm:pb-16 lg:py-14 relative z-10">
+          <div className="grid lg:grid-cols-12 gap-6 sm:gap-8 items-center">
             {/* Left Copy + Dual Intent Widget */}
-            <div className="lg:col-span-7 space-y-5">
+            <div className="lg:col-span-7 space-y-4 sm:space-y-5">
               <div className="inline-flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center rounded-full bg-[#FACC15] text-[#0B2559] px-3 py-1 text-xs font-extrabold shadow-xs">
                   Bhubaneswar&apos;s #1 Certified Hub
@@ -219,7 +219,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                 </span>
               </div>
 
-              <h1 className="font-display font-extrabold text-3xl sm:text-4xl lg:text-5xl leading-tight tracking-tight">
+              <h1 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl leading-tight tracking-tight">
                 <BlurText
                   text={
                     activeBanner?.title ||
@@ -234,7 +234,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
               </p>
 
               {/* Cars24 Dual-Intent Switcher */}
-              <div className="bg-white text-slate-900 rounded-2xl p-4 sm:p-5 shadow-2xl border border-slate-200 max-w-2xl">
+              <div className="bg-white text-slate-900 rounded-2xl p-3.5 sm:p-5 shadow-2xl border border-slate-200 max-w-2xl">
                 <div className="flex gap-2 p-1 rounded-xl bg-slate-100 mb-4">
                   <button
                     type="button"
@@ -392,8 +392,8 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                       className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
                     />
                   </Link>
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                    <div className="min-w-0">
                       <h2 className="font-display font-bold text-lg sm:text-xl text-white">
                         {heroCar.manufacturingYear} {heroCar.brand} {heroCar.model}
                       </h2>
@@ -401,7 +401,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                         {heroCar.variant} • {heroCar.kmDriven.toLocaleString("en-IN")} km • {heroCar.fuelType} • {heroCar.transmission}
                       </p>
                     </div>
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <div className="font-display font-extrabold text-xl text-[#FACC15] tabular-nums">
                         {formatINR(heroCar.discountedPrice || heroCar.fixedPrice)}
                       </div>
@@ -441,7 +441,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
 
       {/* 2. TRUST PILLARS & CATEGORY SHORTCUTS (Cars24 Super-App Strip) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 -mt-6 relative z-20">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
           {[
             {
               icon: ShieldCheck,
@@ -470,10 +470,10 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           ].map((item) => (
             <div
               key={item.title}
-              className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm flex items-start gap-3"
+              className="rounded-xl sm:rounded-2xl bg-white border border-slate-200 p-3 sm:p-4 shadow-sm flex flex-col sm:flex-row items-start gap-2 sm:gap-3"
             >
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.color}`}>
-                <item.icon className="w-5 h-5" />
+              <div className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shrink-0 ${item.color}`}>
+                <item.icon className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
                 <h3 className="font-display font-bold text-xs sm:text-sm text-[#0B2559]">
@@ -505,10 +505,10 @@ export function HomeClient({ content, cars }: HomeClientProps) {
         </div>
       </section>
 
-      {/* 3. SMART AI CAR MATCH ASSISTANT (Powered by Server Scorer / Optional Unsloth Endpoint) */}
+      {/* 3. SMART AI CAR MATCH ASSISTANT */}
       {content.featureFlags?.enable_ai_car_advisor !== false && (
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10">
-          <div className="rounded-3xl bg-gradient-to-r from-[#0B2559] to-[#173D8B] text-white p-5 sm:p-7 shadow-lg">
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-8 sm:mt-10">
+          <div className="rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#0B2559] to-[#173D8B] text-white p-4 sm:p-7 shadow-lg">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
               <div className="space-y-1.5 max-w-xl">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FACC15] text-[#0B2559] px-3 py-0.5 text-[11px] font-extrabold">
@@ -554,17 +554,17 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                     {advisorResult.engine}
                   </span>
                 </div>
-                <div className="grid sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   {advisorResult.recommendations.map((rec) => (
                     <Link
                       key={rec.id}
                       href={`/cars/${rec.slug}`}
-                      className="p-3 rounded-xl border border-slate-200 hover:border-[#0B2559] flex items-center gap-3 transition bg-slate-50"
+                      className="p-2.5 sm:p-3 rounded-xl border border-slate-200 hover:border-[#0B2559] flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 transition bg-slate-50"
                     >
                       <img
                         src={rec.images[0]}
                         alt={rec.model}
-                        className="w-20 h-14 rounded-lg object-cover shrink-0"
+                        className="w-full h-24 sm:w-20 sm:h-14 rounded-lg object-cover shrink-0"
                       />
                       <div className="min-w-0">
                         <div className="font-bold text-xs text-[#0B2559] truncate">
@@ -588,26 +588,26 @@ export function HomeClient({ content, cars }: HomeClientProps) {
 
       {/* 4. FEATURED CARS SECTION (hidden until at least one car is featured) */}
       {featuredCars.length > 0 && (
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-12">
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10 sm:mt-12">
+        <div className="flex flex-wrap items-end justify-between gap-3 mb-5 sm:mb-6">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#E63918]">
               Handpicked By Proprietor
             </span>
-            <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0B2559]">
+            <h2 className="font-display font-extrabold text-xl sm:text-3xl text-[#0B2559]">
               Featured Showroom Cars
             </h2>
           </div>
           <Link
             href="/cars?featured=true"
-            className="min-h-[44px] px-4 rounded-xl border border-[#0B2559] text-[#0B2559] hover:bg-[#0B2559] hover:text-white text-sm font-bold inline-flex items-center gap-1.5 transition"
+            className="min-h-[40px] sm:min-h-[44px] px-3.5 sm:px-4 rounded-xl border border-[#0B2559] text-[#0B2559] hover:bg-[#0B2559] hover:text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition"
           >
             View All Featured
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
           {featuredCars.slice(0, 3).map((car) => (
             <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
           ))}
@@ -617,21 +617,21 @@ export function HomeClient({ content, cars }: HomeClientProps) {
 
       {/* 5. SPECIAL OFFERS & DISCOUNTED CARS (hidden when there is nothing to show) */}
       {(content.coupons.length > 0 || discountedCars.length > 0) && (
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-14">
-        <div className="rounded-3xl bg-gradient-to-br from-amber-50 via-white to-red-50 border border-amber-200/80 p-5 sm:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10 sm:mt-14">
+        <div className="rounded-2xl sm:rounded-3xl bg-gradient-to-br from-amber-50 via-white to-red-50 border border-amber-200/80 p-3.5 sm:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-5 sm:mb-6">
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E63918] text-white px-3 py-1 text-xs font-bold mb-2">
                 <BadgePercent className="w-4 h-4" />
                 SPECIAL OFFERS &amp; PRICE DROPS
               </span>
-              <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0B2559]">
+              <h2 className="font-display font-extrabold text-xl sm:text-3xl text-[#0B2559]">
                 Discounted Cars &amp; Promotional Deals
               </h2>
             </div>
             <Link
               href="/offers"
-              className="min-h-[44px] px-5 rounded-xl bg-[#0B2559] hover:bg-[#06183D] text-white text-sm font-bold inline-flex items-center gap-2 transition"
+              className="min-h-[40px] sm:min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#0B2559] hover:bg-[#06183D] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition"
             >
               See All Offers &amp; Coupons
               <ArrowRight className="w-4 h-4" />
@@ -639,21 +639,21 @@ export function HomeClient({ content, cars }: HomeClientProps) {
           </div>
 
           {content.coupons.length > 0 && (
-            <div className="grid sm:grid-cols-2 gap-3 mb-6">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 mb-5 sm:mb-6">
               {content.coupons.slice(0, 2).map((cp) => (
                 <div
                   key={cp.id}
-                  className="rounded-2xl bg-white border border-dashed border-[#E63918] p-4 flex items-center justify-between gap-3"
+                  className="rounded-xl sm:rounded-2xl bg-white border border-dashed border-[#E63918] p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3"
                 >
-                  <div>
-                    <div className="text-xs font-bold text-[#E63918]">PROMO CODE</div>
-                    <div className="font-display font-extrabold text-lg text-[#0B2559]">
+                  <div className="min-w-0">
+                    <div className="text-[10px] sm:text-xs font-bold text-[#E63918]">PROMO CODE</div>
+                    <div className="font-display font-extrabold text-sm sm:text-lg text-[#0B2559] truncate">
                       {cp.code}
                     </div>
-                    <p className="text-xs text-slate-600">{cp.title}</p>
+                    <p className="text-[11px] sm:text-xs text-slate-600 line-clamp-2">{cp.title}</p>
                   </div>
-                  <div className="text-right shrink-0">
-                    <span className="inline-block rounded-xl bg-[#FACC15] text-[#0B2559] px-3 py-1.5 text-xs font-extrabold">
+                  <div className="sm:text-right shrink-0">
+                    <span className="inline-block rounded-lg sm:rounded-xl bg-[#FACC15] text-[#0B2559] px-2.5 py-1 sm:px-3 sm:py-1.5 text-[11px] sm:text-xs font-extrabold">
                       {cp.discount_type === "flat"
                         ? `Save ${formatINR(cp.discount_value)}`
                         : `${cp.discount_value}% OFF`}
@@ -664,7 +664,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
             {discountedCars.slice(0, 3).map((car) => (
               <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
             ))}
@@ -674,26 +674,26 @@ export function HomeClient({ content, cars }: HomeClientProps) {
       )}
 
       {/* 6. LATEST AVAILABLE CARS */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-14">
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-10 sm:mt-14">
+        <div className="flex flex-wrap items-end justify-between gap-3 mb-5 sm:mb-6">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-[#0B2559]">
               Freshly Inspected Inventory
             </span>
-            <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0B2559]">
+            <h2 className="font-display font-extrabold text-xl sm:text-3xl text-[#0B2559]">
               Latest Available Cars
             </h2>
           </div>
           <Link
             href="/cars"
-            className="min-h-[44px] px-5 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white text-sm font-bold inline-flex items-center gap-1.5 transition"
+            className="min-h-[40px] sm:min-h-[44px] px-4 sm:px-5 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition"
           >
             Explore Full Catalog
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-5">
           {latestCars.map((car) => (
             <CarCard key={car.id} car={car} whatsappNumber={waNumber} />
           ))}
@@ -701,12 +701,12 @@ export function HomeClient({ content, cars }: HomeClientProps) {
       </section>
 
       {/* 7. ABOUT US & OFFICIAL SHOWROOM IDENTITY SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-16">
-        <SpotlightCard className="rounded-3xl bg-white border border-slate-200 p-6 sm:p-10 shadow-sm">
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 mt-12 sm:mt-16">
+        <SpotlightCard className="rounded-2xl sm:rounded-3xl bg-white border border-slate-200 p-4 sm:p-10 shadow-sm">
+          <div className="grid lg:grid-cols-12 gap-6 sm:gap-8 items-center">
             <div className="lg:col-span-6 space-y-4">
               <AstryxBadge label={`Proprietor: ${company?.proprietorName || "Jilu Prusty"}`} tone="info" />
-              <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#0B2559]">
+              <h2 className="font-display font-extrabold text-xl sm:text-3xl text-[#0B2559]">
                 {about?.headline || "Trusted Pre-Owned Car Hub at Pandara, Bhubaneswar"}
               </h2>
               <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
@@ -722,24 +722,24 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                 ))}
               </div>
 
-              <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-4 border-t border-slate-100">
                 <div>
-                  <div className="font-display font-extrabold text-2xl text-[#E63918]">
+                  <div className="font-display font-extrabold text-xl sm:text-2xl text-[#E63918]">
                     <CountUp to={12} suffix="+" />
                   </div>
-                  <div className="text-xs text-slate-500 font-medium">Years Trust</div>
+                  <div className="text-[11px] sm:text-xs text-slate-500 font-medium">Years Trust</div>
                 </div>
                 <div>
-                  <div className="font-display font-extrabold text-2xl text-[#0B2559]">
+                  <div className="font-display font-extrabold text-xl sm:text-2xl text-[#0B2559]">
                     <CountUp to={1850} suffix="+" />
                   </div>
-                  <div className="text-xs text-slate-500 font-medium">Cars Sold</div>
+                  <div className="text-[11px] sm:text-xs text-slate-500 font-medium">Cars Sold</div>
                 </div>
                 <div>
-                  <div className="font-display font-extrabold text-2xl text-emerald-600">
+                  <div className="font-display font-extrabold text-xl sm:text-2xl text-emerald-600">
                     <CountUp to={200} suffix="-Pt" />
                   </div>
-                  <div className="text-xs text-slate-500 font-medium">Inspection</div>
+                  <div className="text-[11px] sm:text-xs text-slate-500 font-medium">Inspection</div>
                 </div>
               </div>
             </div>
@@ -767,13 +767,13 @@ export function HomeClient({ content, cars }: HomeClientProps) {
       </section>
 
       {/* 8. CONTACT US SECTION */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 my-16">
-        <div className="grid lg:grid-cols-12 gap-6 rounded-3xl bg-[#0B2559] text-white p-6 sm:p-10 shadow-xl">
-          <div className="lg:col-span-5 space-y-5">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 my-12 sm:my-16">
+        <div className="grid lg:grid-cols-12 gap-6 rounded-2xl sm:rounded-3xl bg-[#0B2559] text-white p-4 sm:p-10 shadow-xl">
+          <div className="lg:col-span-5 space-y-4 sm:space-y-5">
             <span className="inline-block rounded-full bg-[#FACC15] text-[#0B2559] px-3 py-1 text-xs font-extrabold">
               VISIT PANDARA SHOWROOM
             </span>
-            <h2 className="font-display font-extrabold text-2xl sm:text-3xl">
+            <h2 className="font-display font-extrabold text-xl sm:text-3xl">
               Book a Test Drive, Re-Finance or Car Spa
             </h2>
             <p className="text-sm text-slate-200 leading-relaxed">
@@ -793,14 +793,14 @@ export function HomeClient({ content, cars }: HomeClientProps) {
               </div>
               <div className="flex items-center gap-3">
                 <Mail className="w-5 h-5 text-[#FACC15] shrink-0" />
-                <span>{company?.email}</span>
+                <span className="break-all">{company?.email}</span>
               </div>
             </div>
           </div>
 
           <form
             onSubmit={handleContactSubmit}
-            className="lg:col-span-7 bg-white text-slate-900 rounded-2xl p-5 sm:p-6 space-y-3.5"
+            className="lg:col-span-7 bg-white text-slate-900 rounded-2xl p-4 sm:p-6 space-y-3.5"
           >
             <div className="grid sm:grid-cols-2 gap-3">
               <input
@@ -848,10 +848,10 @@ export function HomeClient({ content, cars }: HomeClientProps) {
               placeholder="Tell us which car model, budget or Car Spa service you are looking for..."
               className="w-full p-3.5 rounded-xl border border-slate-200 text-sm"
             />
-            <div className="flex flex-wrap gap-3 items-center">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 sm:gap-3 items-stretch sm:items-center">
               <button
                 type="submit"
-                className="min-h-[46px] px-6 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white font-bold text-sm inline-flex items-center gap-2 transition"
+                className="min-h-[46px] px-6 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition"
               >
                 <Send className="w-4 h-4" />
                 Submit Enquiry
@@ -863,7 +863,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[46px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm inline-flex items-center gap-2 transition"
+                className="min-h-[46px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm inline-flex items-center justify-center gap-2 transition"
               >
                 <MessageCircle className="w-4 h-4" />
                 Direct WhatsApp

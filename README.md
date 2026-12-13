@@ -18,7 +18,7 @@ Required server-only environment variables:
 - `DATABASE_PATH` — `./data/mahaveer-motors.db`
 - `UPLOAD_STORAGE_PATH` — `./data/uploads`
 - `ALLOWED_ORIGINS` — comma-separated production domain(s)
-- Optional server-side AI endpoint: `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL`
+- `WEB3FORMS_ACCESS_KEY` — server-side Web3Forms access key for forwarding showroom enquiries, bookings, and support tickets
 
 ## Run Locally or in Production
 ```bash

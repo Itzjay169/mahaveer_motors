@@ -1,4 +1,3 @@
-import React from "react";
 import { ensureSeeded } from "@/lib/seed";
 import { getServerSession, isStaffRole } from "@/lib/auth";
 import { AdminLoginGate } from "@/components/admin/AdminLoginGate";

@@ -92,19 +92,19 @@ export function ContactClient({ content }: { content: SiteContentData }) {
   };
 
   return (
-    <StorefrontShell content={content}>
-      <section className="bg-[#0B2559] text-white py-10 px-4 sm:px-6">
+    <StorefrontShell content={content} showFooter>
+      <section className="bg-[#0B2559] text-white py-8 sm:py-10 px-4 sm:px-6">
         <div className="max-w-7xl mx-auto">
-          <h1 className="font-display font-extrabold text-3xl sm:text-4xl">
+          <h1 className="font-display font-extrabold text-2xl sm:text-4xl">
             Contact M/S Mahaveer Motors
           </h1>
-          <p className="text-sm sm:text-base text-slate-200 mt-1.5">
+          <p className="text-xs sm:text-base text-slate-200 mt-1.5">
             Pandara Showroom, Re-Finance Desk, Car Spa &amp; Customer Support Center
           </p>
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 grid lg:grid-cols-12 gap-8 items-start">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 grid lg:grid-cols-12 gap-6 sm:gap-8 items-start">
         {/* Left Details */}
         <div className="lg:col-span-5 space-y-5">
           <div className="rounded-2xl bg-white border border-slate-200 p-6 space-y-4 shadow-xs">
@@ -133,9 +133,9 @@ export function ContactClient({ content }: { content: SiteContentData }) {
               </div>
               <div className="flex items-start gap-3">
                 <Mail className="w-5 h-5 text-[#0B2559] shrink-0 mt-0.5" />
-                <div>
+                <div className="min-w-0">
                   <div className="font-bold text-[#0B2559]">Email</div>
-                  <p>{company?.email}</p>
+                  <p className="break-all">{company?.email}</p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
@@ -163,31 +163,33 @@ export function ContactClient({ content }: { content: SiteContentData }) {
         </div>
 
         {/* Right Enquiry / Support Ticket Tabbed Card */}
-        <div className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm">
+        <div className="lg:col-span-7 rounded-2xl sm:rounded-3xl bg-white border border-slate-200 p-4 sm:p-8 shadow-sm">
           <div className="flex gap-2 p-1 rounded-xl bg-slate-100 mb-6">
             <button
               type="button"
               onClick={() => setTab("enquiry")}
-              className={`flex-1 min-h-[44px] rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+              className={`flex-1 min-h-[44px] px-2.5 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition text-center ${
                 tab === "enquiry"
                   ? "bg-[#0B2559] text-white"
                   : "text-slate-700"
               }`}
             >
-              <Send className="w-4 h-4" />
-              Sales / Re-Finance / Car Spa Enquiry
+              <Send className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">Showroom Enquiry</span>
+              <span className="hidden sm:inline">Sales / Re-Finance / Car Spa Enquiry</span>
             </button>
             <button
               type="button"
               onClick={() => setTab("ticket")}
-              className={`flex-1 min-h-[44px] rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition ${
+              className={`flex-1 min-h-[44px] px-2.5 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 sm:gap-2 transition text-center ${
                 tab === "ticket"
                   ? "bg-[#E63918] text-white"
                   : "text-slate-700"
               }`}
             >
-              <LifeBuoy className="w-4 h-4" />
-              Raise Support Ticket
+              <LifeBuoy className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">Support Ticket</span>
+              <span className="hidden sm:inline">Raise Support Ticket</span>
             </button>
           </div>
 
@@ -279,7 +281,7 @@ export function ContactClient({ content }: { content: SiteContentData }) {
 
             <button
               type="submit"
-              className="min-h-[46px] px-6 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white font-bold text-sm transition"
+              className="w-full sm:w-auto min-h-[46px] px-6 rounded-xl bg-[#E63918] hover:bg-[#C82E11] text-white font-bold text-sm transition"
             >
               {tab === "enquiry" ? "Submit Showroom Enquiry" : "Create Support Ticket"}
             </button>

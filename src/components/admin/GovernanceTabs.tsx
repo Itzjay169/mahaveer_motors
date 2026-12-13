@@ -390,7 +390,7 @@ export function SupportModerationTab({
                   value={replyText[t.id] || ""}
                   onChange={(e) => setReplyText((p) => ({ ...p, [t.id]: e.target.value }))}
                   placeholder="Write agent reply..."
-                  className="flex-1 min-w-[200px] min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white"
+                  className="w-full sm:w-auto sm:flex-1 sm:min-w-[200px] min-h-[38px] px-3 rounded-lg border border-slate-200 bg-white"
                 />
                 <button
                   type="button"

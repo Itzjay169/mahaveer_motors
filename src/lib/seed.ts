@@ -237,8 +237,7 @@ function seedDefaults(db: DatabaseSync): void {
       hashPassword(crypto.randomBytes(14).toString("hex")),
       "finance_officer"
     );
-    const demoCustomerPass =
-      process.env.DEMO_CUSTOMER_PASSWORD || crypto.randomBytes(16).toString("hex");
+    const demoCustomerPass = crypto.randomBytes(16).toString("hex");
     insertUser.run(
       "Rahul Patnaik",
       "rahul.patnaik@example.com",

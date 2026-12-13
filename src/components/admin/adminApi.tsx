@@ -1,9 +1,7 @@
 "use client";
 
-import React from "react";
-
 /** Result of an admin API call. `error` is the server's message when `ok` is false. */
-export interface ApiResult {
+interface ApiResult {
   ok: boolean;
   error?: string;
 }

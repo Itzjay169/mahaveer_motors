@@ -1,4 +1,3 @@
-import React from "react";
 import { getPublicSiteContent } from "@/lib/server-content";
 import { ContactClient } from "@/components/ContactClient";
 

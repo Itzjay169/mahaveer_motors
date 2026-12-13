@@ -1,4 +1,3 @@
-import React from "react";
 import { notFound } from "next/navigation";
 import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";

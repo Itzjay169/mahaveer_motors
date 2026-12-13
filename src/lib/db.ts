@@ -7,7 +7,7 @@ const globalForDb = globalThis as unknown as {
   __mahaveerSeeded?: boolean;
 };
 
-export function getDbPath(): string {
+function getDbPath(): string {
   const configured = process.env.DATABASE_PATH;
   if (configured && configured.trim().length > 0) {
     return path.isAbsolute(configured)

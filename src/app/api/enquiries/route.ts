@@ -5,6 +5,7 @@ import { getSessionFromRequest } from "@/lib/auth";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { enquirySchema } from "@/lib/validation";
 import { carExists } from "@/lib/refs";
+import { forwardToWebform } from "@/lib/webform";
 import {
   checkRateLimit,
   getClientIp,
@@ -52,6 +53,11 @@ export async function POST(req: NextRequest) {
 
   const session = await getSessionFromRequest(req);
   const db = getDb();
+  const customerName = sanitizePlainText(d.customerName);
+  const phone = sanitizePlainText(d.phone);
+  const email = sanitizePlainText(d.email);
+  const message = sanitizePlainText(d.message);
+
   const res = db
     .prepare(
       `INSERT INTO enquiries (car_id, user_id, customer_name, phone, email, message, enquiry_type, status)
@@ -60,12 +66,25 @@ export async function POST(req: NextRequest) {
     .run(
       d.carId ?? null,
       session?.id ?? null,
-      sanitizePlainText(d.customerName),
-      sanitizePlainText(d.phone),
-      sanitizePlainText(d.email),
-      sanitizePlainText(d.message),
+      customerName,
+      phone,
+      email,
+      message,
       d.enquiryType
     );
+
+  const webform = await forwardToWebform({
+    subject: `New ${d.enquiryType.replace("_", " ")} enquiry from ${customerName}`,
+    name: customerName,
+    phone,
+    email,
+    message: message || `Enquiry type: ${d.enquiryType}`,
+    extra: {
+      enquiry_id: Number(res.lastInsertRowid),
+      enquiry_type: d.enquiryType,
+      car_id: d.carId,
+    },
+  });
 
   recordAuditLog({
     actorId: session?.id ?? null,
@@ -74,7 +93,7 @@ export async function POST(req: NextRequest) {
     action: "ENQUIRY_SUBMITTED",
     entityType: "enquiry",
     entityId: Number(res.lastInsertRowid),
-    details: { enquiryType: d.enquiryType, carId: d.carId },
+    details: { enquiryType: d.enquiryType, carId: d.carId, webformForwarded: webform.forwarded },
     ipAddress: ip,
   });
 

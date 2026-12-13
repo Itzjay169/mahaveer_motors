@@ -277,7 +277,7 @@ export function CarDetailsClient({
                       key={`${img}-${i}`}
                       type="button"
                       onClick={() => setActiveImage(i)}
-                      className={`w-24 h-16 rounded-xl overflow-hidden border-2 shrink-0 ${
+                      className={`w-20 h-14 sm:w-24 sm:h-16 rounded-xl overflow-hidden border-2 shrink-0 ${
                         activeImage === i
                           ? "border-[#E63918]"
                           : "border-transparent opacity-75 hover:opacity-100"
@@ -295,14 +295,14 @@ export function CarDetailsClient({
               <h2 className="font-display font-bold text-lg text-[#0B2559] mb-4">
                 Key Features &amp; Equipment
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
                 {car.features.map((feat) => (
                   <div
                     key={feat}
-                    className="flex items-center gap-2 text-sm text-slate-700 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-100"
+                    className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm text-slate-700 bg-slate-50 rounded-xl px-2.5 py-2 sm:px-3.5 sm:py-2.5 border border-slate-100"
                   >
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="font-medium">{feat}</span>
+                    <CheckCircle2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
+                    <span className="font-medium leading-snug">{feat}</span>
                   </div>
                 ))}
               </div>
@@ -329,8 +329,8 @@ export function CarDetailsClient({
                           key={label}
                           className="flex justify-between gap-2 pb-1.5 border-b border-slate-200/60 last:border-none"
                         >
-                          <dt className="text-slate-500 font-medium">{label}</dt>
-                          <dd className="text-slate-900 font-bold text-right tabular-nums">
+                          <dt className="text-slate-500 font-medium shrink-0">{label}</dt>
+                          <dd className="text-slate-900 font-bold text-right tabular-nums break-words">
                             {value}
                           </dd>
                         </div>
@@ -594,14 +594,14 @@ export function CarDetailsClient({
                     placeholder="Full Name *"
                     className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm"
                   />
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <input
                       type="tel"
                       required
                       value={bookPhone}
                       onChange={(e) => setBookPhone(e.target.value)}
                       placeholder="Phone *"
-                      className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm"
                     />
                     <input
                       type="date"
@@ -609,7 +609,7 @@ export function CarDetailsClient({
                       min={todayIso()}
                       value={bookDate}
                       onChange={(e) => setBookDate(e.target.value)}
-                      className="min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-200 text-sm"
                     />
                   </div>
                   <input

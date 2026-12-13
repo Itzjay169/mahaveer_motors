@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { getSessionFromRequest, hasPermission, isStaffRole } from "@/lib/auth";
 import { parseValidatedBody } from "@/lib/api-guard";
 import { ticketSchema } from "@/lib/validation";
+import { forwardToWebform } from "@/lib/webform";
 import {
   checkRateLimit,
   generateCode,
@@ -54,11 +55,17 @@ export async function POST(req: NextRequest) {
 
   const session = await getSessionFromRequest(req);
   const ticketCode = generateCode("TKT");
+  const customerName = sanitizePlainText(d.customerName);
+  const customerPhone = sanitizePlainText(d.customerPhone);
+  const customerEmail = sanitizePlainText(d.customerEmail);
+  const subject = sanitizePlainText(d.subject);
+  const cleanMessage = sanitizePlainText(d.message);
+
   const initialMessages = [
     {
-      sender: sanitizePlainText(d.customerName),
+      sender: customerName,
       role: "customer",
-      text: sanitizePlainText(d.message),
+      text: cleanMessage,
       at: new Date().toISOString().slice(0, 16).replace("T", " "),
     },
   ];
@@ -72,13 +79,25 @@ export async function POST(req: NextRequest) {
     .run(
       ticketCode,
       session?.id ?? null,
-      sanitizePlainText(d.customerName),
-      sanitizePlainText(d.customerPhone),
-      sanitizePlainText(d.customerEmail),
-      sanitizePlainText(d.subject),
+      customerName,
+      customerPhone,
+      customerEmail,
+      subject,
       d.priority,
       JSON.stringify(initialMessages)
     );
+
+  const webform = await forwardToWebform({
+    subject: `Support Ticket ${ticketCode}: ${subject}`,
+    name: customerName,
+    phone: customerPhone,
+    email: customerEmail,
+    message: cleanMessage,
+    extra: {
+      ticket_code: ticketCode,
+      priority: d.priority,
+    },
+  });
 
   recordAuditLog({
     actorId: session?.id ?? null,
@@ -87,6 +106,7 @@ export async function POST(req: NextRequest) {
     action: "TICKET_CREATED",
     entityType: "ticket",
     entityId: ticketCode,
+    details: { webformForwarded: webform.forwarded },
     ipAddress: ip,
   });
 

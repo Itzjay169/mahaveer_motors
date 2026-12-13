@@ -7,14 +7,6 @@ export function formatINR(amount: number | null | undefined): string {
   }).format(amount);
 }
 
-export function formatLakhs(amount: number): string {
-  if (amount >= 100000) {
-    const lakhs = amount / 100000;
-    return `₹${lakhs.toFixed(2).replace(/\.00$/, "")} Lakh`;
-  }
-  return formatINR(amount);
-}
-
 export function calculateMonthlyEmi(
   principalPrice: number,
   downPaymentPercent = 20,
@@ -42,7 +34,7 @@ export function slugify(text: string): string {
  * international digits used by tel: and wa.me links. Ten-digit Indian numbers get
  * the 91 country code; a leading trunk "0" is dropped.
  */
-export function normalizePhoneDigits(rawPhone: string | null | undefined): string {
+function normalizePhoneDigits(rawPhone: string | null | undefined): string {
   let digits = (rawPhone ?? "").replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
   if (digits.length === 10) return `91${digits}`;

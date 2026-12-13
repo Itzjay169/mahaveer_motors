@@ -1,4 +1,3 @@
-import React from "react";
 import Link from "next/link";
 import { getPublicSiteContent } from "@/lib/server-content";
 import { StorefrontShell } from "@/components/StorefrontShell";
@@ -12,15 +11,15 @@ export default function AboutPage() {
   const about = content.settings.about_us;
 
   return (
-    <StorefrontShell content={content}>
-      <section className="bg-[#0B2559] text-white py-12 px-4 sm:px-6">
-        <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-8 items-center">
+    <StorefrontShell content={content} showFooter>
+      <section className="bg-[#0B2559] text-white py-8 sm:py-12 px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-6 sm:gap-8 items-center">
           <div className="lg:col-span-7 space-y-4">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FACC15] text-[#0B2559] px-3 py-1 text-xs font-extrabold">
               <ShieldCheck className="w-4 h-4" />
               PROPRIETOR: {company?.proprietorName || "JILU PRUSTY"}
             </span>
-            <h1 className="font-display font-extrabold text-3xl sm:text-4xl">
+            <h1 className="font-display font-extrabold text-2xl sm:text-4xl">
               {about?.headline || "About M/S Mahaveer Motors"}
             </h1>
             <p className="text-sm sm:text-base text-slate-200 leading-relaxed">
@@ -54,9 +53,9 @@ export default function AboutPage() {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-8 sm:space-y-12">
         {/* Core Services */}
-        <div className="grid md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
           <div className="rounded-2xl bg-white border border-slate-200 p-6 space-y-3">
             <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#0B2559] flex items-center justify-center">
               <ShieldCheck className="w-6 h-6" />
@@ -121,14 +120,14 @@ export default function AboutPage() {
 
         {/* Showroom & Car Spa Gallery */}
         <div>
-          <h2 className="font-display font-bold text-2xl text-[#0B2559] mb-5">
+          <h2 className="font-display font-bold text-xl sm:text-2xl text-[#0B2559] mb-4 sm:mb-5">
             Showroom &amp; Car Spa Gallery
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
             {content.gallery.map((g) => (
               <div
                 key={g.id}
-                className="rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs"
+                className="rounded-xl sm:rounded-2xl bg-white border border-slate-200 overflow-hidden shadow-xs"
               >
                 <div className="aspect-[4/3] bg-slate-100">
                   <img
@@ -137,14 +136,14 @@ export default function AboutPage() {
                     className="w-full h-full object-cover"
                   />
                 </div>
-                <div className="p-3.5">
+                <div className="p-2.5 sm:p-3.5">
                   <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#E63918]">
                     {g.category.replace("_", " ")}
                   </span>
-                  <h3 className="font-display font-bold text-sm text-[#0B2559] mt-0.5">
+                  <h3 className="font-display font-bold text-xs sm:text-sm text-[#0B2559] mt-0.5 line-clamp-2">
                     {g.title}
                   </h3>
-                  <p className="text-xs text-slate-500 mt-1">{g.caption}</p>
+                  <p className="text-[11px] sm:text-xs text-slate-500 mt-1 line-clamp-2">{g.caption}</p>
                 </div>
               </div>
             ))}

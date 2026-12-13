@@ -6,6 +6,7 @@ import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { bookingSchema } from "@/lib/validation";
 import { carExists } from "@/lib/refs";
 import { todayIso } from "@/lib/format";
+import { forwardToWebform } from "@/lib/webform";
 import {
   checkRateLimit,
   generateCode,
@@ -81,6 +82,10 @@ export async function POST(req: NextRequest) {
   // A token is only a *request* until staff confirm the money arrived, so it starts as
   // "pending" (it used to be stored as "completed", which inflated revenue with payments
   // that never happened - any visitor could post a 5,00,000 token).
+  const customerName = sanitizePlainText(d.customerName);
+  const customerPhone = sanitizePlainText(d.customerPhone);
+  const customerEmail = sanitizePlainText(d.customerEmail);
+
   let bookingId: number;
   db.exec("BEGIN");
   try {
@@ -93,9 +98,9 @@ export async function POST(req: NextRequest) {
         bookingCode,
         d.carId ?? null,
         session?.id ?? null,
-        sanitizePlainText(d.customerName),
-        sanitizePlainText(d.customerPhone),
-        sanitizePlainText(d.customerEmail),
+        customerName,
+        customerPhone,
+        customerEmail,
         d.bookingType,
         d.scheduledDate,
         d.tokenAmount
@@ -112,7 +117,7 @@ export async function POST(req: NextRequest) {
         bookingId,
         session?.id ?? null,
         d.carId ?? null,
-        sanitizePlainText(d.customerName),
+        customerName,
         d.tokenAmount,
         commission
       );
@@ -123,6 +128,21 @@ export async function POST(req: NextRequest) {
     throw error;
   }
 
+  const webform = await forwardToWebform({
+    subject: `New ${d.bookingType.replace("_", " ")} (${bookingCode}) from ${customerName}`,
+    name: customerName,
+    phone: customerPhone,
+    email: customerEmail,
+    message: `Booking ${bookingCode} (${d.bookingType}) scheduled for ${d.scheduledDate}${d.tokenAmount > 0 ? `, token amount INR ${d.tokenAmount}` : ""}.`,
+    extra: {
+      booking_code: bookingCode,
+      booking_type: d.bookingType,
+      scheduled_date: d.scheduledDate,
+      token_amount: d.tokenAmount,
+      car_id: d.carId,
+    },
+  });
+
   recordAuditLog({
     actorId: session?.id ?? null,
     actorEmail: session?.email || d.customerEmail || "guest",
@@ -130,7 +150,7 @@ export async function POST(req: NextRequest) {
     action: "BOOKING_CREATED",
     entityType: "booking",
     entityId: bookingCode,
-    details: { bookingType: d.bookingType, tokenAmount: d.tokenAmount },
+    details: { bookingType: d.bookingType, tokenAmount: d.tokenAmount, webformForwarded: webform.forwarded },
     ipAddress: ip,
   });
 

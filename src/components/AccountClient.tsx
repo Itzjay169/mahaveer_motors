@@ -271,7 +271,7 @@ export function AccountClient({ content }: { content: SiteContentData }) {
                       </span>
                     )}
                   </h1>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 break-all">
                     {user.email} • Role: {user.role}
                   </p>
                 </div>
@@ -379,7 +379,7 @@ export function AccountClient({ content }: { content: SiteContentData }) {
                             </div>
                           ))}
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-col sm:flex-row gap-2">
                           <input
                             type="text"
                             value={replyTexts[t.id] || ""}
@@ -392,7 +392,7 @@ export function AccountClient({ content }: { content: SiteContentData }) {
                           <button
                             type="button"
                             onClick={() => handleTicketReply(t.id)}
-                            className="min-h-[40px] px-4 rounded-xl bg-[#0B2559] text-white text-xs font-bold"
+                            className="min-h-[40px] px-4 rounded-xl bg-[#0B2559] text-white text-xs font-bold shrink-0"
                           >
                             Send Reply
                           </button>

@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Building2, Calendar, CreditCard, RotateCcw } from "lucide-react";
 import { formatINR } from "@/lib/format";
 import { callApi, Notice, NoticeBanner } from "./adminApi";
 
-export interface BookingAdminRow {
+interface BookingAdminRow {
   id: number;
   booking_code: string;
   customer_name: string;
@@ -20,7 +20,7 @@ export interface BookingAdminRow {
   model?: string;
 }
 
-export interface EnquiryAdminRow {
+interface EnquiryAdminRow {
   id: number;
   customer_name: string;
   phone: string;
@@ -34,7 +34,7 @@ export interface EnquiryAdminRow {
   model?: string;
 }
 
-export interface TransactionRow {
+interface TransactionRow {
   id: number;
   txn_code: string;
   customer_name: string;
@@ -49,7 +49,7 @@ export interface TransactionRow {
   model?: string;
 }
 
-export interface VendorRow {
+interface VendorRow {
   id: number;
   company_name: string;
   contact_person: string;
@@ -131,7 +131,7 @@ export function BookingsEnquiriesTab({
                   value={notes[b.id] || ""}
                   onChange={(e) => setNotes((p) => ({ ...p, [b.id]: e.target.value }))}
                   placeholder="Manual override / dispute resolution note..."
-                  className="flex-1 min-w-[200px] min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white"
+                  className="w-full sm:w-auto sm:flex-1 sm:min-w-[200px] min-h-[36px] px-3 rounded-lg border border-slate-200 bg-white"
                 />
                 {["confirmed", "inspection", "completed", "disputed", "cancelled"].map((st) => (
                   <button

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import Link from "next/link";
 import {
   Mail,
@@ -25,7 +24,7 @@ export function SiteFooter({ content }: SiteFooterProps) {
 
   return (
     <footer className="bg-[#06183D] text-slate-300 border-t border-slate-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
         <div>
           <div className="flex items-center gap-3 mb-4">
             <img
@@ -195,13 +194,21 @@ export function SiteFooter({ content }: SiteFooterProps) {
         </div>
       </div>
 
-      <div className="border-t border-white/10 py-5 px-4 sm:px-6 text-xs text-slate-400">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div className="border-t border-white/10 py-5 pb-20 sm:pb-5 px-4 sm:px-6 text-xs text-slate-400">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-center sm:text-left sm:pr-48">
           <p>
-            © {new Date().getFullYear()} {company?.companyName || "M/S Mahaveer Motors"} ({company?.website || "www.mahaveermotorspandrabbsr.com"}). All rights reserved.
+            © {new Date().getFullYear()} {company?.companyName || "M/S Mahaveer Motors"}. All rights reserved.
           </p>
           <p>
-            Certified Pre-Owned Cars • Bhubaneswar, Odisha • Build v{content?.versionConfig?.current_version || "2.4.0"}
+            Designed &amp; Developed by{" "}
+            <a
+              href="https://lumenxo.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#FACC15] hover:underline font-semibold"
+            >
+              Lumenxo Software Private Limited
+            </a>
           </p>
         </div>
       </div>

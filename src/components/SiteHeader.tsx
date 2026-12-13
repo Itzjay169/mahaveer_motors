@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -105,16 +105,16 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
       </div>
 
       {/* Main Navigation Row */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 shrink-0">
-          <Link href="/" className="flex items-center gap-2.5 shrink-0">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <Link href="/" className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <img
               src="/images/brand/mm-logo.jpg"
               alt="M/S Mahaveer Motors Monogram"
-              className="w-10 h-10 rounded-full object-cover border border-slate-200 shadow-xs shrink-0"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-slate-200 shadow-xs shrink-0"
             />
-            <div className="leading-tight">
-              <div className="font-display font-extrabold text-sm sm:text-base tracking-tight text-[#0B2559] whitespace-nowrap">
+            <div className="leading-tight min-w-0">
+              <div className="font-display font-extrabold text-[13px] sm:text-base tracking-tight text-[#0B2559] truncate">
                 M/S MAHAVEER MOTORS
               </div>
               <div className="text-[11px] font-medium text-slate-500 hidden xl:block whitespace-nowrap">
@@ -163,7 +163,7 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
               )}
             </button>
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-white border border-slate-200 shadow-xl p-3 z-50">
+              <div className="absolute right-0 mt-2 w-72 sm:w-80 max-w-[calc(100vw-2rem)] rounded-2xl bg-white border border-slate-200 shadow-xl p-3 z-50">
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#0B2559]">
                     Showroom Updates
@@ -288,6 +288,21 @@ export function SiteHeader({ content, wishlistCount = 0 }: SiteHeaderProps) {
                   {item.label}
                 </Link>
               ))}
+              <Link
+                href="/cars?saved=true"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center justify-between min-h-[48px] px-4 rounded-xl text-sm font-semibold text-slate-800 hover:bg-slate-100"
+              >
+                <span className="flex items-center gap-3">
+                  <Heart className="w-4 h-4 text-[#E63918]" />
+                  Saved Shortlisted Cars
+                </span>
+                {savedCount > 0 && (
+                  <span className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#E63918] text-white text-xs font-bold flex items-center justify-center">
+                    {savedCount}
+                  </span>
+                )}
+              </Link>
               <Link
                 href="/account"
                 onClick={() => setMobileOpen(false)}

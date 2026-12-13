@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { getDb } from "@/lib/db";
 import { getSessionFromRequest, isStaffRole } from "@/lib/auth";
-import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
+import { requireAuth } from "@/lib/api-guard";
 import { carUpsertSchema } from "@/lib/validation";
 import {
   getClientIp,

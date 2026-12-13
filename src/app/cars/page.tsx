@@ -1,4 +1,4 @@
-import React, { Suspense } from "react";
+import { Suspense } from "react";
 import { getPublicCars, getPublicSiteContent } from "@/lib/server-content";
 import { CatalogClient } from "@/components/CatalogClient";
 

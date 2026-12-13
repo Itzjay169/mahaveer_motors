@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { RefreshCw, ShieldAlert } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
 import { compareSemver } from "@/lib/format";
 
-export const CLIENT_APP_VERSION = "2.4.0";
+const CLIENT_APP_VERSION = "2.4.0";
 
 /** Admin #16: Force-Update & App Version Control Enforcement */
 export function VersionGuard({

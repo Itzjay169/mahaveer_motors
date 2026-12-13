@@ -68,7 +68,7 @@ export async function signSessionToken(payload: {
     .sign(getJwtSecretBytes());
 }
 
-export function getRolePermissions(roleName: string): string[] {
+function getRolePermissions(roleName: string): string[] {
   const db = getDb();
   const row = db
     .prepare("SELECT permissions_json FROM roles WHERE name = ?")

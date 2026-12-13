@@ -93,70 +93,16 @@ export async function POST(req: NextRequest) {
     estimatedEmi: calculateMonthlyEmi(s.effectivePrice),
   }));
 
-  // Optional external Unsloth/vLLM/OpenAI-compatible server inference (keys ONLY on server!)
-  const llmUrl = process.env.LLM_API_URL?.trim();
-  let summary = "";
-  let engine = "Mahaveer Deterministic Inventory Scorer";
+  let summary: string;
+  const engine = "Mahaveer Deterministic Inventory Scorer";
 
-  if (llmUrl) {
-    try {
-      const topContext = recommended
-        .map(
-          (c) =>
-            `${c.manufacturingYear} ${c.brand} ${c.model} ${c.variant} (${c.fuelType}, ${c.transmission}, ${c.kmDriven} km, Offer ${formatINR(c.discountedPrice || c.fixedPrice)})`
-        )
-        .join("; ");
-
-      const llmRes = await fetch(llmUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(process.env.LLM_API_KEY
-            ? { Authorization: `Bearer ${process.env.LLM_API_KEY}` }
-            : {}),
-        },
-        body: JSON.stringify({
-          model: process.env.LLM_MODEL || "unsloth/Qwen2.5-7B-Instruct-bnb-4bit",
-          messages: [
-            {
-              role: "system",
-              content:
-                "You are the M/S Mahaveer Motors Bhubaneswar car specialist. Recommend cars concisely in 2-3 sentences based only on provided inventory.",
-            },
-            {
-              role: "user",
-              content: `Customer request: ${parsed.data.query}. Matching showroom cars: ${topContext}`,
-            },
-          ],
-          max_tokens: 160,
-          temperature: 0.3,
-        }),
-        signal: AbortSignal.timeout(4000),
-      });
-      if (llmRes.ok) {
-        const json = (await llmRes.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const aiText = json.choices?.[0]?.message?.content?.trim();
-        if (aiText) {
-          summary = aiText;
-          engine = `Unsloth/OpenAI Compatible (${process.env.LLM_MODEL || "LLM"})`;
-        }
-      }
-    } catch {
-      // Fallback gracefully to deterministic advisor summary
-    }
-  }
-
-  if (!summary) {
-    if (recommended.length > 0) {
-      const top = recommended[0];
-      const topPrice = top.discountedPrice || top.fixedPrice;
-      summary = `Based on your search${parsedBudget ? ` around ${formatINR(parsedBudget)}` : ""}, we recommend the ${top.manufacturingYear} ${top.brand} ${top.model} ${top.variant} (${top.fuelType}, ${top.transmission}, ${top.kmDriven.toLocaleString("en-IN")} km) at ${formatINR(topPrice)} with estimated Re-Finance EMI from ${formatINR(top.estimatedEmi)}/mo at our Pandara, Bhubaneswar showroom.`;
-    } else {
-      summary =
-        "No exact match found right now. Contact Proprietor Jilu Prusty on WhatsApp (7751899701) for fresh arrivals at Pandara, Bhubaneswar.";
-    }
+  if (recommended.length > 0) {
+    const top = recommended[0];
+    const topPrice = top.discountedPrice || top.fixedPrice;
+    summary = `Based on your search${parsedBudget ? ` around ${formatINR(parsedBudget)}` : ""}, we recommend the ${top.manufacturingYear} ${top.brand} ${top.model} ${top.variant} (${top.fuelType}, ${top.transmission}, ${top.kmDriven.toLocaleString("en-IN")} km) at ${formatINR(topPrice)} with estimated Re-Finance EMI from ${formatINR(top.estimatedEmi)}/mo at our Pandara, Bhubaneswar showroom.`;
+  } else {
+    summary =
+      "No exact match found right now. Contact Proprietor Jilu Prusty on WhatsApp (7751899701) for fresh arrivals at Pandara, Bhubaneswar.";
   }
 
   return NextResponse.json({ summary, engine, recommendations: recommended });

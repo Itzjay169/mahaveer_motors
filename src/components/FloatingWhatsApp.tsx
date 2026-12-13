@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { MessageCircle } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
 import { buildWhatsAppUrl } from "@/lib/format";

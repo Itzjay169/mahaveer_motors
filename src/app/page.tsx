@@ -1,4 +1,3 @@
-import React from "react";
 import { getPublicCars, getPublicSiteContent } from "@/lib/server-content";
 import { HomeClient } from "@/components/HomeClient";
 

@@ -1,30 +1,78 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const globalForDb = globalThis as unknown as {
   __mahaveerDb?: DatabaseSync;
-  __mahaveerSeeded?: boolean;
+  __mahaveerUploadDir?: string;
 };
 
-function getDbPath(): string {
-  const configured = process.env.DATABASE_PATH;
-  if (configured && configured.trim().length > 0) {
-    return path.isAbsolute(configured)
-      ? configured
-      : path.join(/*turbopackIgnore: true*/ process.cwd(), configured);
+function resolveStorageTarget(
+  configured: string | undefined,
+  defaultRelParts: string[],
+  fallbackRelParts: string[]
+): { preferred: string; fallback: string } {
+  const fallback = path.join(/*turbopackIgnore: true*/ os.tmpdir(), "mahaveer-motors", ...fallbackRelParts);
+  const trimmed = configured?.trim();
+  const serverless = Boolean(
+    process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+
+  if (trimmed) {
+    if (path.isAbsolute(trimmed)) {
+      const isReadOnlyTaskPath = serverless && trimmed.startsWith("/var/task");
+      return { preferred: isReadOnlyTaskPath ? fallback : trimmed, fallback };
+    }
+    if (serverless) {
+      return { preferred: fallback, fallback };
+    }
+    return { preferred: path.join(/*turbopackIgnore: true*/ process.cwd(), trimmed), fallback };
   }
-  return path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "mahaveer-motors.db");
+
+  if (serverless) {
+    return { preferred: fallback, fallback };
+  }
+  return {
+    preferred: path.join(/*turbopackIgnore: true*/ process.cwd(), ...defaultRelParts),
+    fallback,
+  };
+}
+
+function ensureWritableDir(preferredDir: string, fallbackDir: string): string {
+  try {
+    fs.mkdirSync(preferredDir, { recursive: true });
+    fs.accessSync(preferredDir, fs.constants.W_OK);
+    return preferredDir;
+  } catch {
+    fs.mkdirSync(fallbackDir, { recursive: true });
+    return fallbackDir;
+  }
+}
+
+function getDbPath(): string {
+  const { preferred, fallback } = resolveStorageTarget(
+    process.env.DATABASE_PATH,
+    ["data", "mahaveer-motors.db"],
+    ["mahaveer-motors.db"]
+  );
+  const writableDir = ensureWritableDir(path.dirname(preferred), path.dirname(fallback));
+  const fileName = path.basename(writableDir === path.dirname(preferred) ? preferred : fallback);
+  return path.join(/*turbopackIgnore: true*/ writableDir, fileName);
 }
 
 export function getUploadDir(): string {
-  const configured = process.env.UPLOAD_STORAGE_PATH;
-  if (configured && configured.trim().length > 0) {
-    return path.isAbsolute(configured)
-      ? configured
-      : path.join(/*turbopackIgnore: true*/ process.cwd(), configured);
+  if (globalForDb.__mahaveerUploadDir) {
+    return globalForDb.__mahaveerUploadDir;
   }
-  return path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "uploads");
+  const { preferred, fallback } = resolveStorageTarget(
+    process.env.UPLOAD_STORAGE_PATH,
+    ["data", "uploads"],
+    ["uploads"]
+  );
+  const writableDir = ensureWritableDir(preferred, fallback);
+  globalForDb.__mahaveerUploadDir = writableDir;
+  return writableDir;
 }
 
 function initSchema(db: DatabaseSync): void {
@@ -346,8 +394,7 @@ function initSchema(db: DatabaseSync): void {
 export function getDb(): DatabaseSync {
   if (!globalForDb.__mahaveerDb) {
     const dbPath = getDbPath();
-    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-    fs.mkdirSync(getUploadDir(), { recursive: true });
+    getUploadDir();
     const db = new DatabaseSync(dbPath);
     initSchema(db);
     globalForDb.__mahaveerDb = db;

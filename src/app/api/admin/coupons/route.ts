@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { revalidatePath } from "next/cache";
+import { dbAll, dbGet, dbInsert, dbRun } from "@/lib/db";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib/security";
 import { z } from "zod";
@@ -8,9 +9,11 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const coupons = db.prepare("SELECT * FROM coupons ORDER BY id DESC").all();
-  return NextResponse.json({ coupons }, { headers: guard.headers });
+  const coupons = await dbAll("SELECT * FROM coupons ORDER BY id DESC");
+  return NextResponse.json(
+    { coupons },
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 const isoDate = z
@@ -52,16 +55,13 @@ export async function POST(req: NextRequest) {
   const d = parsed.data;
   const upperCode = sanitizePlainText(d.code.toUpperCase());
 
-  const db = getDb();
-  const exists = db.prepare("SELECT id FROM coupons WHERE code = ?").get(upperCode);
+  const exists = await dbGet("SELECT id FROM coupons WHERE code = ?", [upperCode]);
   if (exists) return jsonError("Coupon code already exists", 409, guard.headers);
 
-  const res = db
-    .prepare(
-      `INSERT INTO coupons (code, title, discount_type, discount_value, min_car_price, max_discount, usage_limit, valid_from, valid_until, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
-    )
-    .run(
+  const id = await dbInsert(
+    `INSERT INTO coupons (code, title, discount_type, discount_value, min_car_price, max_discount, usage_limit, valid_from, valid_until, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+    [
       upperCode,
       sanitizePlainText(d.title),
       d.discountType,
@@ -70,10 +70,11 @@ export async function POST(req: NextRequest) {
       d.maxDiscount,
       d.usageLimit,
       sanitizePlainText(d.validFrom),
-      sanitizePlainText(d.validUntil)
-    );
+      sanitizePlainText(d.validUntil),
+    ]
+  );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -83,7 +84,8 @@ export async function POST(req: NextRequest) {
     ipAddress: getClientIp(req),
   });
 
-  return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  revalidatePath("/", "layout");
+  return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
 }
 
 const toggleCouponSchema = z.object({
@@ -98,13 +100,12 @@ export async function PATCH(req: NextRequest) {
   const parsed = await parseValidatedBody(req, toggleCouponSchema);
   if ("errorResponse" in parsed) return parsed.errorResponse;
 
-  const db = getDb();
-  db.prepare("UPDATE coupons SET is_active = ? WHERE id = ?").run(
+  await dbRun("UPDATE coupons SET is_active = ? WHERE id = ?", [
     parsed.data.isActive ? 1 : 0,
-    parsed.data.id
-  );
+    parsed.data.id,
+  ]);
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -115,5 +116,6 @@ export async function PATCH(req: NextRequest) {
     ipAddress: getClientIp(req),
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ ok: true }, { headers: guard.headers });
 }

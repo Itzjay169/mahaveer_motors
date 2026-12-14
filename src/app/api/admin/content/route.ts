@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { revalidatePath } from "next/cache";
+import { dbAll, dbGet, dbInsert, dbRun } from "@/lib/db";
 import { GuardResult, requireAuth } from "@/lib/api-guard";
 import { hasPermission } from "@/lib/auth";
 import { getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib/security";
@@ -43,10 +44,9 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const settingsRows = db
-    .prepare("SELECT key, value_json FROM site_settings")
-    .all() as { key: string; value_json: string }[];
+  const settingsRows = await dbAll<{ key: string; value_json: string }>(
+    "SELECT key, value_json FROM site_settings"
+  );
   const settings: Record<string, unknown> = {};
   for (const row of settingsRows) {
     try {
@@ -56,15 +56,22 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  const [banners, offers, categories, gallery] = await Promise.all([
+    dbAll("SELECT * FROM banners ORDER BY sort_order ASC, id DESC"),
+    dbAll("SELECT * FROM offers ORDER BY id DESC"),
+    dbAll("SELECT * FROM categories ORDER BY sort_order ASC, id ASC"),
+    dbAll("SELECT * FROM gallery_items ORDER BY id DESC"),
+  ]);
+
   return NextResponse.json(
     {
       settings,
-      banners: db.prepare("SELECT * FROM banners ORDER BY sort_order ASC, id DESC").all(),
-      offers: db.prepare("SELECT * FROM offers ORDER BY id DESC").all(),
-      categories: db.prepare("SELECT * FROM categories ORDER BY sort_order ASC, id ASC").all(),
-      gallery: db.prepare("SELECT * FROM gallery_items ORDER BY id DESC").all(),
+      banners,
+      offers,
+      categories,
+      gallery,
     },
-    { headers: guard.headers }
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
   );
 }
 
@@ -123,44 +130,41 @@ export async function POST(req: NextRequest) {
   const d = parsed.data;
   const denied = denyUnlessAllowed(guard, d.section);
   if (denied) return denied;
-  const db = getDb();
 
   if (d.section === "banner") {
-    const res = db
-      .prepare(
-        `INSERT INTO banners (title, subtitle, highlight_badge, cta_text, cta_link, image_url, is_active)
-         VALUES (?, ?, ?, ?, ?, ?, 1)`
-      )
-      .run(
+    const id = await dbInsert(
+      `INSERT INTO banners (title, subtitle, highlight_badge, cta_text, cta_link, image_url, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, 1)`,
+      [
         sanitizePlainText(d.title),
         sanitizePlainText(d.subtitle),
         sanitizePlainText(d.highlightBadge),
         sanitizePlainText(d.ctaText),
         sanitizePlainText(d.ctaLink),
-        d.imageUrl
-      );
-    recordAuditLog({
+        d.imageUrl,
+      ]
+    );
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
       action: "BANNER_CREATED",
       entityType: "banner",
-      entityId: Number(res.lastInsertRowid),
+      entityId: id,
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+    revalidatePath("/", "layout");
+    return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
   }
 
   if (d.section === "offer") {
     if (d.showAsPopup) {
-      db.prepare("UPDATE offers SET show_as_popup = 0").run();
+      await dbRun("UPDATE offers SET show_as_popup = 0");
     }
-    const res = db
-      .prepare(
-        `INSERT INTO offers (title, subtitle, badge_text, discount_label, image_url, cta_text, cta_link, show_as_popup, is_active, valid_until)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
-      )
-      .run(
+    const id = await dbInsert(
+      `INSERT INTO offers (title, subtitle, badge_text, discount_label, image_url, cta_text, cta_link, show_as_popup, is_active, valid_until)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+      [
         sanitizePlainText(d.title),
         sanitizePlainText(d.subtitle),
         sanitizePlainText(d.badgeText),
@@ -169,18 +173,20 @@ export async function POST(req: NextRequest) {
         sanitizePlainText(d.ctaText),
         sanitizePlainText(d.ctaLink),
         d.showAsPopup ? 1 : 0,
-        sanitizePlainText(d.validUntil)
-      );
-    recordAuditLog({
+        sanitizePlainText(d.validUntil),
+      ]
+    );
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
       action: "OFFER_CREATED",
       entityType: "offer",
-      entityId: Number(res.lastInsertRowid),
+      entityId: id,
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+    revalidatePath("/", "layout");
+    return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
   }
 
   if (d.section === "category") {
@@ -188,41 +194,41 @@ export async function POST(req: NextRequest) {
     if (!slug) {
       return jsonError("Category name must contain letters or numbers", 400, guard.headers);
     }
-    if (db.prepare("SELECT 1 FROM categories WHERE slug = ? OR LOWER(name) = LOWER(?)").get(slug, d.name)) {
+    if (await dbGet("SELECT 1 FROM categories WHERE slug = ? OR LOWER(name) = LOWER(?)", [slug, d.name])) {
       return jsonError("A category with this name already exists", 409, guard.headers);
     }
-    const res = db
-      .prepare(
-        `INSERT INTO categories (name, slug, icon, description, is_active) VALUES (?, ?, ?, ?, 1)`
-      )
-      .run(sanitizePlainText(d.name), slug, sanitizePlainText(d.icon), sanitizePlainText(d.description));
-    recordAuditLog({
+    const id = await dbInsert(
+      `INSERT INTO categories (name, slug, icon, description, is_active) VALUES (?, ?, ?, ?, 1)`,
+      [sanitizePlainText(d.name), slug, sanitizePlainText(d.icon), sanitizePlainText(d.description)]
+    );
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
       action: "CATEGORY_CREATED",
       entityType: "category",
-      entityId: Number(res.lastInsertRowid),
+      entityId: id,
       ipAddress: getClientIp(req),
     });
-    return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+    revalidatePath("/", "layout");
+    return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
   }
 
-  const res = db
-    .prepare(
-      `INSERT INTO gallery_items (title, category, image_url, caption, is_active) VALUES (?, ?, ?, ?, 1)`
-    )
-    .run(sanitizePlainText(d.title), d.category, d.imageUrl, sanitizePlainText(d.caption));
-  recordAuditLog({
+  const id = await dbInsert(
+    `INSERT INTO gallery_items (title, category, image_url, caption, is_active) VALUES (?, ?, ?, ?, 1)`,
+    [sanitizePlainText(d.title), d.category, d.imageUrl, sanitizePlainText(d.caption)]
+  );
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
     action: "GALLERY_ITEM_ADDED",
     entityType: "gallery",
-    entityId: Number(res.lastInsertRowid),
+    entityId: id,
     ipAddress: getClientIp(req),
   });
-  return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  revalidatePath("/", "layout");
+  return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
 }
 
 export async function PATCH(req: NextRequest) {
@@ -246,8 +252,6 @@ export async function PATCH(req: NextRequest) {
   const denied = denyUnlessAllowed(guard, body.section);
   if (denied) return denied;
 
-  const db = getDb();
-
   if (body.section === "settings" && body.key && body.value) {
     const allowedKeys = new Set([
       "company_profile",
@@ -266,13 +270,14 @@ export async function PATCH(req: NextRequest) {
     ) {
       return jsonError("Settings must be a JSON object under 20 KB", 400, guard.headers);
     }
-    db.prepare(
+    await dbRun(
       `INSERT INTO site_settings (key, value_json, updated_at)
        VALUES (?, ?, datetime('now'))
-       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`
-    ).run(body.key, serialized);
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`,
+      [body.key, serialized]
+    );
 
-    recordAuditLog({
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
@@ -282,6 +287,7 @@ export async function PATCH(req: NextRequest) {
       ipAddress: getClientIp(req),
     });
 
+    revalidatePath("/", "layout");
     return NextResponse.json({ ok: true }, { headers: guard.headers });
   }
 
@@ -296,20 +302,20 @@ export async function PATCH(req: NextRequest) {
     if (!table) return jsonError("Invalid section", 400, guard.headers);
 
     if (typeof body.isActive === "boolean") {
-      db.prepare(`UPDATE ${table} SET is_active = ? WHERE id = ?`).run(
+      await dbRun(`UPDATE ${table} SET is_active = ? WHERE id = ?`, [
         body.isActive ? 1 : 0,
-        body.id
-      );
+        body.id,
+      ]);
     }
     if (body.section === "offer" && typeof body.showAsPopup === "boolean") {
-      if (body.showAsPopup) db.prepare("UPDATE offers SET show_as_popup = 0").run();
-      db.prepare("UPDATE offers SET show_as_popup = ? WHERE id = ?").run(
+      if (body.showAsPopup) await dbRun("UPDATE offers SET show_as_popup = 0");
+      await dbRun("UPDATE offers SET show_as_popup = ? WHERE id = ?", [
         body.showAsPopup ? 1 : 0,
-        body.id
-      );
+        body.id,
+      ]);
     }
 
-    recordAuditLog({
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
@@ -318,6 +324,7 @@ export async function PATCH(req: NextRequest) {
       entityId: body.id,
       ipAddress: getClientIp(req),
     });
+    revalidatePath("/", "layout");
     return NextResponse.json({ ok: true }, { headers: guard.headers });
   }
 
@@ -347,11 +354,10 @@ export async function DELETE(req: NextRequest) {
   const denied = denyUnlessAllowed(guard, body.section);
   if (denied) return denied;
 
-  const db = getDb();
-  const removed = db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(body.id);
+  const removed = await dbRun(`DELETE FROM ${table} WHERE id = ?`, [body.id]);
   if (removed.changes === 0) return jsonError("Item not found", 404, guard.headers);
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -361,5 +367,6 @@ export async function DELETE(req: NextRequest) {
     ipAddress: getClientIp(req),
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ ok: true }, { headers: guard.headers });
 }

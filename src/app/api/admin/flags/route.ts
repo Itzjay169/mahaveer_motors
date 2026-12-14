@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { revalidatePath } from "next/cache";
+import { dbAll, dbGet, dbRun } from "@/lib/db";
 import { requireAuth } from "@/lib/api-guard";
 import { getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib/security";
 import { z } from "zod";
@@ -8,13 +9,13 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const flags = db.prepare("SELECT * FROM feature_flags ORDER BY key ASC").all();
-  const versionConfig = db
-    .prepare("SELECT * FROM app_version_config WHERE id = 1")
-    .get();
+  const flags = await dbAll("SELECT * FROM feature_flags ORDER BY key ASC");
+  const versionConfig = await dbGet("SELECT * FROM app_version_config WHERE id = 1");
 
-  return NextResponse.json({ flags, versionConfig }, { headers: guard.headers });
+  return NextResponse.json(
+    { flags, versionConfig },
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 const patchFlagsSchema = z.discriminatedUnion("type", [
@@ -48,13 +49,13 @@ export async function PATCH(req: NextRequest) {
     return jsonError(parsed.error.issues[0]?.message || "Validation failed", 400, guard.headers);
   }
 
-  const db = getDb();
   if (parsed.data.type === "flag") {
-    db.prepare(
-      "UPDATE feature_flags SET enabled = ?, updated_at = datetime('now') WHERE key = ?"
-    ).run(parsed.data.enabled ? 1 : 0, parsed.data.key);
+    await dbRun(
+      "UPDATE feature_flags SET enabled = ?, updated_at = datetime('now') WHERE key = ?",
+      [parsed.data.enabled ? 1 : 0, parsed.data.key]
+    );
 
-    recordAuditLog({
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
@@ -64,11 +65,12 @@ export async function PATCH(req: NextRequest) {
       details: { enabled: parsed.data.enabled },
       ipAddress: getClientIp(req),
     });
+    revalidatePath("/", "layout");
     return NextResponse.json({ ok: true }, { headers: guard.headers });
   }
 
   const v = parsed.data;
-  db.prepare(
+  await dbRun(
     `UPDATE app_version_config SET
       current_version = ?,
       min_required_version = ?,
@@ -76,16 +78,17 @@ export async function PATCH(req: NextRequest) {
       update_message = ?,
       release_notes = ?,
       updated_at = datetime('now')
-     WHERE id = 1`
-  ).run(
-    v.currentVersion,
-    v.minRequiredVersion,
-    v.forceUpdate ? 1 : 0,
-    sanitizePlainText(v.updateMessage),
-    sanitizePlainText(v.releaseNotes)
+     WHERE id = 1`,
+    [
+      v.currentVersion,
+      v.minRequiredVersion,
+      v.forceUpdate ? 1 : 0,
+      sanitizePlainText(v.updateMessage),
+      sanitizePlainText(v.releaseNotes),
+    ]
   );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -100,5 +103,6 @@ export async function PATCH(req: NextRequest) {
     ipAddress: getClientIp(req),
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ ok: true }, { headers: guard.headers });
 }

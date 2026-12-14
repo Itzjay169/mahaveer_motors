@@ -4,9 +4,8 @@ import { CatalogClient } from "@/components/CatalogClient";
 
 export const dynamic = "force-dynamic";
 
-export default function CarsCatalogPage() {
-  const content = getPublicSiteContent();
-  const cars = getPublicCars();
+export default async function CarsCatalogPage() {
+  const [content, cars] = await Promise.all([getPublicSiteContent(), getPublicCars()]);
 
   return (
     <Suspense fallback={<div className="p-10 text-center">Loading inventory...</div>}>

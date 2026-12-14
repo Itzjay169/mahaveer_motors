@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { getUploadDir } from "@/lib/db";
+import { dbGet, getUploadDir, isPostgresEnabled } from "@/lib/db";
 
 const SAFE_FILENAME_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
@@ -19,6 +19,24 @@ export async function GET(
   const { filename } = await context.params;
   if (!SAFE_FILENAME_RE.test(filename)) {
     return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
+  }
+
+  if (isPostgresEnabled()) {
+    const media = await dbGet<{ mime_type: string; data_base64: string }>(
+      "SELECT mime_type, data_base64 FROM uploaded_media WHERE filename = ?",
+      [filename]
+    );
+    if (media) {
+      const bytes = Buffer.from(media.data_base64, "base64");
+      return new NextResponse(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": media.mime_type || "application/octet-stream",
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
   }
 
   const uploadDir = getUploadDir();

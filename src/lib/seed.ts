@@ -1,99 +1,121 @@
 import crypto from "node:crypto";
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import { getDb } from "./db";
+import type { SQLInputValue } from "node:sqlite";
+import {
+  dbAll,
+  dbGet,
+  dbRun,
+  ensureSchema,
+  getSqliteDb,
+  isPostgresEnabled,
+} from "./db";
 import { hashPassword, verifyPassword } from "./auth";
 import { todayIso } from "./format";
 import { decodeLegacyEntities } from "./security";
 
-const globalSeedState = globalThis as unknown as { __mahaveerSeedDone?: boolean };
+const globalSeedState = globalThis as unknown as {
+  __mahaveerSeedDone?: boolean;
+  __mahaveerSeedPromise?: Promise<void>;
+};
 
-function readMeta(db: DatabaseSync, key: string): string | undefined {
-  const row = db.prepare("SELECT value FROM app_meta WHERE key = ?").get(key) as
-    | { value: string }
-    | undefined;
+async function readMeta(key: string): Promise<string | undefined> {
+  const row = await dbGet<{ value: string }>(
+    "SELECT value FROM app_meta WHERE key = ?",
+    [key]
+  );
   return row?.value;
 }
 
-function writeMeta(db: DatabaseSync, key: string, value: string): void {
-  db.prepare(
+async function writeMeta(key: string, value: string): Promise<void> {
+  await dbRun(
     `INSERT INTO app_meta (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
-  ).run(key, value);
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+    [key, value]
+  );
 }
 
-/**
- * Seeds the demo data exactly once per database. (It used to re-seed any table that was
- * empty on every server start, so deleting all banners/offers/cars brought the demo
- * rows back after a restart.) Runs in one transaction so concurrent workers cannot
- * seed twice.
- */
-function syncBootstrapAdmin(db: DatabaseSync): void {
+async function countTable(table: string): Promise<number> {
+  const row = await dbGet<{ count: number | string }>(
+    `SELECT COUNT(*) AS count FROM ${table}`
+  );
+  return Number(row?.count ?? 0);
+}
+
+async function syncBootstrapAdmin(): Promise<void> {
   const envEmail = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
   const envPass = process.env.ADMIN_BOOTSTRAP_PASSWORD?.trim();
   if (!envEmail || !envPass) return;
 
   const sig = crypto.createHash("sha256").update(`${envEmail}\0${envPass}`).digest("hex");
-  const prevSig = readMeta(db, "bootstrap_admin_sig");
+  const prevSig = await readMeta("bootstrap_admin_sig");
   if (prevSig === sig) return;
 
-  const byEmail = db
-    .prepare("SELECT id, password_hash FROM users WHERE LOWER(email) = ?")
-    .get(envEmail) as { id: number; password_hash: string } | undefined;
+  const byEmail = await dbGet<{ id: number; password_hash: string }>(
+    "SELECT id, password_hash FROM users WHERE LOWER(email) = ?",
+    [envEmail]
+  );
 
   if (!prevSig && byEmail && verifyPassword(envPass, byEmail.password_hash)) {
-    writeMeta(db, "bootstrap_admin_sig", sig);
+    await writeMeta("bootstrap_admin_sig", sig);
     return;
   }
 
   const nextHash = hashPassword(envPass);
   if (byEmail) {
-    db.prepare(
+    await dbRun(
       `UPDATE users
        SET email = ?, password_hash = ?, role = 'super_admin', status = 'active',
            is_verified = 1, failed_login_attempts = 0, locked_until = NULL
-       WHERE id = ?`
-    ).run(envEmail, nextHash, byEmail.id);
+       WHERE id = ?`,
+      [envEmail, nextHash, byEmail.id]
+    );
   } else {
-    const primaryAdmin = db
-      .prepare("SELECT id FROM users WHERE role = 'super_admin' ORDER BY id ASC LIMIT 1")
-      .get() as { id: number } | undefined;
+    const primaryAdmin = await dbGet<{ id: number }>(
+      "SELECT id FROM users WHERE role = 'super_admin' ORDER BY id ASC LIMIT 1"
+    );
     if (primaryAdmin) {
-      db.prepare(
+      await dbRun(
         `UPDATE users
          SET email = ?, password_hash = ?, status = 'active', is_verified = 1,
              failed_login_attempts = 0, locked_until = NULL
-         WHERE id = ?`
-      ).run(envEmail, nextHash, primaryAdmin.id);
+         WHERE id = ?`,
+        [envEmail, nextHash, primaryAdmin.id]
+      );
     } else {
-      db.prepare(
+      await dbRun(
         `INSERT INTO users (name, email, phone, password_hash, role, status, is_verified, consent_dpdp, consent_analytics, consent_timestamp)
-         VALUES ('Jilu Prusty (Proprietor)', ?, '7751899701', ?, 'super_admin', 'active', 1, 1, 1, datetime('now'))`
-      ).run(envEmail, nextHash);
+         VALUES ('Jilu Prusty (Proprietor)', ?, '7751899701', ?, 'super_admin', 'active', 1, 1, 1, datetime('now'))
+         ON CONFLICT DO NOTHING`,
+        [envEmail, nextHash]
+      );
     }
   }
-  writeMeta(db, "bootstrap_admin_sig", sig);
+  await writeMeta("bootstrap_admin_sig", sig);
 }
 
-export function ensureSeeded(): void {
+/**
+ * Seeds the demo data once per persistent database (runs both on local SQLite and Neon Postgres)
+ * and syncs configured bootstrap super-admin credentials when changed.
+ */
+export async function ensureSeeded(): Promise<void> {
   if (globalSeedState.__mahaveerSeedDone) return;
-  const db = getDb();
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    if (!readMeta(db, "seed_v1")) {
-      seedDefaults(db);
-      writeMeta(db, "seed_v1", new Date().toISOString());
-    }
-    syncBootstrapAdmin(db);
-    migrateLegacyEscapedText(db);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
+  if (!globalSeedState.__mahaveerSeedPromise) {
+    globalSeedState.__mahaveerSeedPromise = (async () => {
+      await ensureSchema();
+      if (!(await readMeta("seed_v1"))) {
+        await seedDefaults();
+        await writeMeta("seed_v1", new Date().toISOString());
+      }
+      await syncBootstrapAdmin();
+      await migrateLegacyEscapedText();
+      globalSeedState.__mahaveerSeedDone = true;
+    })().catch((err) => {
+      globalSeedState.__mahaveerSeedPromise = undefined;
+      throw err;
+    });
   }
-  globalSeedState.__mahaveerSeedDone = true;
+  await globalSeedState.__mahaveerSeedPromise;
 }
 
-// Text columns that older versions HTML-escaped before saving ("Black &amp; Beige").
 const LEGACY_ENTITY_RE = /&(?:amp|lt|gt|quot|#x27);/;
 const LEGACY_ESCAPED_COLUMNS: Record<string, string[]> = {
   cars: ["brand", "model", "variant", "power", "torque", "mileage", "exterior_color", "interior_color", "body_type", "registration_number", "insurance_status", "rc_status", "car_condition", "service_history"],
@@ -133,9 +155,11 @@ function decodeJsonStrings(raw: string, keys: string[] | null): string {
   }
 }
 
-function migrateLegacyEscapedText(db: DatabaseSync): void {
-  if (readMeta(db, "legacy_entities_v1")) return;
+async function migrateLegacyEscapedText(): Promise<void> {
+  if (isPostgresEnabled()) return;
+  if (await readMeta("legacy_entities_v1")) return;
 
+  const db = getSqliteDb();
   for (const [table, wanted] of Object.entries(LEGACY_ESCAPED_COLUMNS)) {
     const existing = new Set(
       (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name)
@@ -165,39 +189,38 @@ function migrateLegacyEscapedText(db: DatabaseSync): void {
     { table: "tickets", column: "messages_json", keys: ["sender", "text"] },
   ];
   for (const { table, column, keys } of jsonColumns) {
-    const rows = db.prepare(`SELECT id, ${column} AS raw FROM ${table}`).all() as { id: number; raw: string }[];
-    const update = db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`);
+    const rows = await dbAll<{ id: number; raw: string }>(
+      `SELECT id, ${column} AS raw FROM ${table}`
+    );
     for (const row of rows) {
       if (typeof row.raw !== "string" || !LEGACY_ENTITY_RE.test(row.raw)) continue;
       const fixed = decodeJsonStrings(row.raw, keys);
-      if (fixed !== row.raw) update.run(fixed, row.id);
+      if (fixed !== row.raw) {
+        await dbRun(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, [fixed, row.id]);
+      }
     }
   }
 
-  writeMeta(db, "legacy_entities_v1", new Date().toISOString());
+  await writeMeta("legacy_entities_v1", new Date().toISOString());
 }
 
-function seedDefaults(db: DatabaseSync): void {
-  // Demo promotions are valid from today for a year (they used to be hard-coded to 2026).
+async function seedDefaults(): Promise<void> {
   const validFrom = todayIso();
   const validUntil = todayIso(365);
 
-  const roleCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM roles").get() as { count: number }
-  ).count;
-
-  if (roleCount === 0) {
-    const insertRole = db.prepare(`
+  if ((await countTable("roles")) === 0) {
+    const roleSql = `
       INSERT INTO roles (name, label, permissions_json, description)
       VALUES (?, ?, ?, ?)
-    `);
-    insertRole.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(roleSql, [
       "super_admin",
       "Super Admin / Proprietor",
       JSON.stringify(["*"]),
-      "Full platform access across inventory, finance, RBAC, security logs, and system settings."
-    );
-    insertRole.run(
+      "Full platform access across inventory, finance, RBAC, security logs, and system settings.",
+    ]);
+    await dbRun(roleSql, [
       "inventory_manager",
       "Inventory & Content Manager",
       JSON.stringify([
@@ -209,9 +232,9 @@ function seedDefaults(db: DatabaseSync): void {
         "gallery:manage",
         "vendors:manage",
       ]),
-      "Manages vehicle stock, photo uploads, banners, special offers, and categories."
-    );
-    insertRole.run(
+      "Manages vehicle stock, photo uploads, banners, special offers, and categories.",
+    ]);
+    await dbRun(roleSql, [
       "finance_officer",
       "Finance & Re-Finance Officer",
       JSON.stringify([
@@ -221,9 +244,9 @@ function seedDefaults(db: DatabaseSync): void {
         "reports:export",
         "coupons:manage",
       ]),
-      "Oversees token deposits, re-finance payouts, refunds, promo codes, and financial exports."
-    );
-    insertRole.run(
+      "Oversees token deposits, re-finance payouts, refunds, promo codes, and financial exports.",
+    ]);
+    await dbRun(roleSql, [
       "support_agent",
       "Customer Support & Moderation",
       JSON.stringify([
@@ -233,27 +256,23 @@ function seedDefaults(db: DatabaseSync): void {
         "bookings:read",
         "users:read",
       ]),
-      "Handles customer support tickets, WhatsApp leads, and review moderation."
-    );
-    insertRole.run(
+      "Handles customer support tickets, WhatsApp leads, and review moderation.",
+    ]);
+    await dbRun(roleSql, [
       "vendor_partner",
       "Sourcing Vendor / Partner",
       JSON.stringify(["cars:read", "vendor:self"]),
-      "External car sourcing partner or multi-dealer supplier."
-    );
-    insertRole.run(
+      "External car sourcing partner or multi-dealer supplier.",
+    ]);
+    await dbRun(roleSql, [
       "customer",
       "Verified Buyer / Seller",
       JSON.stringify(["account:self"]),
-      "Public buyer or seller managing enquiries, bookings, and DPDP privacy preferences."
-    );
+      "Public buyer or seller managing enquiries, bookings, and DPDP privacy preferences.",
+    ]);
   }
 
-  const userCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }
-  ).count;
-
-  if (userCount === 0) {
+  if ((await countTable("users")) === 0) {
     const adminEmail = (
       process.env.ADMIN_BOOTSTRAP_EMAIL || "admin@mahaveermotorspandrabbsr.com"
     )
@@ -263,76 +282,69 @@ function seedDefaults(db: DatabaseSync): void {
       process.env.ADMIN_BOOTSTRAP_PASSWORD?.trim() ||
       crypto.randomBytes(16).toString("hex");
 
-    const insertUser = db.prepare(`
+    const userSql = `
       INSERT INTO users (name, email, phone, password_hash, role, status, is_verified, consent_dpdp, consent_analytics, consent_timestamp)
       VALUES (?, ?, ?, ?, ?, 'active', 1, 1, 1, datetime('now'))
-    `);
-
-    insertUser.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(userSql, [
       "Jilu Prusty (Proprietor)",
       adminEmail,
       "7751899701",
       hashPassword(adminPass),
-      "super_admin"
-    );
-    insertUser.run(
+      "super_admin",
+    ]);
+    await dbRun(userSql, [
       "Subham Mohanty",
       "manager@mahaveermotorspandrabbsr.com",
       "8249260969",
       hashPassword(crypto.randomBytes(14).toString("hex")),
-      "inventory_manager"
-    );
-    insertUser.run(
+      "inventory_manager",
+    ]);
+    await dbRun(userSql, [
       "Priyanka Dash",
       "finance@mahaveermotorspandrabbsr.com",
       "9437011223",
       hashPassword(crypto.randomBytes(14).toString("hex")),
-      "finance_officer"
-    );
+      "finance_officer",
+    ]);
     const demoCustomerPass = crypto.randomBytes(16).toString("hex");
-    insertUser.run(
+    await dbRun(userSql, [
       "Rahul Patnaik",
       "rahul.patnaik@example.com",
       "9861044556",
       hashPassword(demoCustomerPass),
-      "customer"
-    );
-    insertUser.run(
+      "customer",
+    ]);
+    await dbRun(userSql, [
       "Ananya Sahoo",
       "ananya.sahoo@example.com",
       "9937122334",
       hashPassword(demoCustomerPass),
-      "customer"
-    );
+      "customer",
+    ]);
   }
 
-  const categoryCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM categories").get() as { count: number }
-  ).count;
-
-  if (categoryCount === 0) {
-    const insertCat = db.prepare(`
+  if ((await countTable("categories")) === 0) {
+    const catSql = `
       INSERT INTO categories (name, slug, icon, description, sort_order, is_active)
       VALUES (?, ?, ?, ?, ?, 1)
-    `);
-    insertCat.run("SUV", "suv", "ShieldCheck", "High ground clearance & family SUVs", 1);
-    insertCat.run("Sedan", "sedan", "Car", "Executive & comfortable city sedans", 2);
-    insertCat.run("Hatchback", "hatchback", "Zap", "Fuel-efficient agile city hatchbacks", 3);
-    insertCat.run("MUV / MPV", "muv-mpv", "Users", "Spacious 7-seater family & highway tourers", 4);
-    insertCat.run("EV & Hybrid", "ev-hybrid", "BatteryCharging", "Clean electric and hybrid vehicles", 5);
-    insertCat.run("Luxury", "luxury", "Crown", "Flagship premium & 4x4 executive rides", 6);
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(catSql, ["SUV", "suv", "ShieldCheck", "High ground clearance & family SUVs", 1]);
+    await dbRun(catSql, ["Sedan", "sedan", "Car", "Executive & comfortable city sedans", 2]);
+    await dbRun(catSql, ["Hatchback", "hatchback", "Zap", "Fuel-efficient agile city hatchbacks", 3]);
+    await dbRun(catSql, ["MUV / MPV", "muv-mpv", "Users", "Spacious 7-seater family & highway tourers", 4]);
+    await dbRun(catSql, ["EV & Hybrid", "ev-hybrid", "BatteryCharging", "Clean electric and hybrid vehicles", 5]);
+    await dbRun(catSql, ["Luxury", "luxury", "Crown", "Flagship premium & 4x4 executive rides", 6]);
   }
 
-  const vendorCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM vendors").get() as { count: number }
-  ).count;
-
-  if (vendorCount === 0) {
-    const insertVendor = db.prepare(`
+  if ((await countTable("vendors")) === 0) {
+    const vendorSql = `
       INSERT INTO vendors (company_name, contact_person, phone, email, city, kyc_status, commission_rate, total_cars_supplied, total_payout, pending_payout, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
-    `);
-    insertVendor.run(
+    `;
+    await dbRun(vendorSql, [
       "Mahaveer Direct Procurement",
       "Jilu Prusty",
       "7751899701",
@@ -342,9 +354,9 @@ function seedDefaults(db: DatabaseSync): void {
       0,
       14,
       4850000,
-      0
-    );
-    insertVendor.run(
+      0,
+    ]);
+    await dbRun(vendorSql, [
       "Kalinga Fleet & Exchange",
       "Bikash Behera",
       "9437288110",
@@ -354,9 +366,9 @@ function seedDefaults(db: DatabaseSync): void {
       2.5,
       6,
       1920000,
-      45000
-    );
-    insertVendor.run(
+      45000,
+    ]);
+    await dbRun(vendorSql, [
       "Utkal Corporate Lease Auctions",
       "Smita Panda",
       "9937500912",
@@ -366,35 +378,19 @@ function seedDefaults(db: DatabaseSync): void {
       3.0,
       2,
       0,
-      28000
-    );
+      28000,
+    ]);
   }
 
-  const carCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM cars").get() as { count: number }
-  ).count;
+  if ((await countTable("cars")) === 0) {
+    const suvId = (await dbGet<{ id: number }>("SELECT id FROM categories WHERE slug = 'suv'"))?.id ?? null;
+    const sedanId = (await dbGet<{ id: number }>("SELECT id FROM categories WHERE slug = 'sedan'"))?.id ?? null;
+    const hatchId = (await dbGet<{ id: number }>("SELECT id FROM categories WHERE slug = 'hatchback'"))?.id ?? null;
+    const evId = (await dbGet<{ id: number }>("SELECT id FROM categories WHERE slug = 'ev-hybrid'"))?.id ?? null;
+    const luxId = (await dbGet<{ id: number }>("SELECT id FROM categories WHERE slug = 'luxury'"))?.id ?? null;
+    const directVendorId = (await dbGet<{ id: number }>("SELECT id FROM vendors ORDER BY id ASC LIMIT 1"))?.id ?? null;
 
-  if (carCount === 0) {
-    const suvId = (
-      db.prepare("SELECT id FROM categories WHERE slug = 'suv'").get() as { id: number }
-    ).id;
-    const sedanId = (
-      db.prepare("SELECT id FROM categories WHERE slug = 'sedan'").get() as { id: number }
-    ).id;
-    const hatchId = (
-      db.prepare("SELECT id FROM categories WHERE slug = 'hatchback'").get() as { id: number }
-    ).id;
-    const evId = (
-      db.prepare("SELECT id FROM categories WHERE slug = 'ev-hybrid'").get() as { id: number }
-    ).id;
-    const luxId = (
-      db.prepare("SELECT id FROM categories WHERE slug = 'luxury'").get() as { id: number }
-    ).id;
-    const directVendorId = (
-      db.prepare("SELECT id FROM vendors LIMIT 1").get() as { id: number }
-    ).id;
-
-    const insertCar = db.prepare(`
+    const carSql = `
       INSERT INTO cars (
         slug, brand, model, variant, category_id, manufacturing_year,
         engine_cc, cylinders, power, torque, fuel_type, mileage, transmission,
@@ -403,9 +399,10 @@ function seedDefaults(db: DatabaseSync): void {
         car_condition, service_history, fixed_price, discounted_price,
         description_html, features_json, images_json, status, is_featured, vendor_id, views_count
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+      ON CONFLICT DO NOTHING
+    `;
 
-    insertCar.run(
+    await dbRun(carSql, [
       "2022-toyota-fortuner-4x4-at",
       "Toyota",
       "Fortuner",
@@ -448,10 +445,10 @@ function seedDefaults(db: DatabaseSync): void {
       "published",
       1,
       directVendorId,
-      412
-    );
+      412,
+    ]);
 
-    insertCar.run(
+    await dbRun(carSql, [
       "2023-hyundai-creta-sx-o-turbo",
       "Hyundai",
       "Creta",
@@ -493,10 +490,10 @@ function seedDefaults(db: DatabaseSync): void {
       "published",
       1,
       directVendorId,
-      328
-    );
+      328,
+    ]);
 
-    insertCar.run(
+    await dbRun(carSql, [
       "2022-maruti-suzuki-swift-vxi-amt",
       "Maruti Suzuki",
       "Swift",
@@ -537,10 +534,10 @@ function seedDefaults(db: DatabaseSync): void {
       "published",
       0,
       directVendorId,
-      265
-    );
+      265,
+    ]);
 
-    insertCar.run(
+    await dbRun(carSql, [
       "2021-honda-city-zx-cvt",
       "Honda",
       "City",
@@ -582,10 +579,10 @@ function seedDefaults(db: DatabaseSync): void {
       "published",
       1,
       directVendorId,
-      198
-    );
+      198,
+    ]);
 
-    insertCar.run(
+    await dbRun(carSql, [
       "2023-tata-nexon-ev-max-xz-plus",
       "Tata",
       "Nexon EV Max",
@@ -626,10 +623,10 @@ function seedDefaults(db: DatabaseSync): void {
       "published",
       0,
       directVendorId,
-      244
-    );
+      244,
+    ]);
 
-    insertCar.run(
+    await dbRun(carSql, [
       "2023-mahindra-thar-lx-4x4-at",
       "Mahindra",
       "Thar",
@@ -670,49 +667,41 @@ function seedDefaults(db: DatabaseSync): void {
       "published",
       1,
       directVendorId,
-      389
-    );
+      389,
+    ]);
   }
 
-  const bannerCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM banners").get() as { count: number }
-  ).count;
-
-  if (bannerCount === 0) {
-    const insertBanner = db.prepare(`
+  if ((await countTable("banners")) === 0) {
+    const bannerSql = `
       INSERT INTO banners (title, subtitle, highlight_badge, cta_text, cta_link, image_url, sort_order, is_active)
       VALUES (?, ?, ?, ?, ?, ?, ?, 1)
-    `);
-    insertBanner.run(
+    `;
+    await dbRun(bannerSql, [
       "Drive Home Certified Pre-Owned Cars in Bhubaneswar",
       "Every vehicle undergoes a 200-point mechanical inspection, guaranteed RC transfer, instant re-finance up to 85%, and complimentary Car Spa polish.",
       "M/S MAHAVEER MOTORS ASSURED",
       "Browse Verified Cars",
       "/cars",
       "/images/cars/fortuner.jpg",
-      1
-    );
-    insertBanner.run(
+      1,
+    ]);
+    await dbRun(bannerSql, [
       "Festive Upgrade & Zero-Hassle Re-Finance Deals",
       "Save up to ₹1,60,000 on flagship SUVs & Sedans with rapid 24-hour loan approval at Pandara Bypass Showroom.",
       "LIMITED TIME OFFER",
       "Explore Special Offers",
       "/offers",
       "/images/cars/creta.jpg",
-      2
-    );
+      2,
+    ]);
   }
 
-  const offerCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM offers").get() as { count: number }
-  ).count;
-
-  if (offerCount === 0) {
-    const insertOffer = db.prepare(`
+  if ((await countTable("offers")) === 0) {
+    const offerSql = `
       INSERT INTO offers (title, subtitle, badge_text, discount_label, image_url, cta_text, cta_link, show_as_popup, is_active, valid_until)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-    `);
-    insertOffer.run(
+    `;
+    await dbRun(offerSql, [
       "Odisha Road-Ready Festival Bonus + Free Car Spa",
       "Book any certified SUV or Sedan this week and unlock up to ₹1,60,000 instant savings plus a complimentary 3M Ceramic Car Spa package.",
       "HOT DEAL",
@@ -721,9 +710,9 @@ function seedDefaults(db: DatabaseSync): void {
       "View Discounted Cars",
       "/offers",
       1,
-      validUntil
-    );
-    insertOffer.run(
+      validUntil,
+    ]);
+    await dbRun(offerSql, [
       "Instant Re-Finance & RC Transfer Express",
       "Lowest interest rates starting at 9.75% p.a. with minimal documentation for salaried & business owners across Odisha.",
       "RE-FINANCE",
@@ -732,20 +721,17 @@ function seedDefaults(db: DatabaseSync): void {
       "Apply for Re-Finance",
       "/contact",
       0,
-      validUntil
-    );
+      validUntil,
+    ]);
   }
 
-  const couponCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM coupons").get() as { count: number }
-  ).count;
-
-  if (couponCount === 0) {
-    const insertCoupon = db.prepare(`
+  if ((await countTable("coupons")) === 0) {
+    const couponSql = `
       INSERT INTO coupons (code, title, discount_type, discount_value, min_car_price, max_discount, usage_limit, used_count, valid_from, valid_until, is_active)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-    `);
-    insertCoupon.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(couponSql, [
       "MAHAVEER25",
       "Showroom Visit & Booking Token Bonus",
       "flat",
@@ -755,9 +741,9 @@ function seedDefaults(db: DatabaseSync): void {
       50,
       12,
       validFrom,
-      validUntil
-    );
-    insertCoupon.run(
+      validUntil,
+    ]);
+    await dbRun(couponSql, [
       "CARSPAFREE",
       "Complimentary Premium Car Spa & Polish",
       "flat",
@@ -767,77 +753,69 @@ function seedDefaults(db: DatabaseSync): void {
       100,
       29,
       validFrom,
-      validUntil
-    );
+      validUntil,
+    ]);
   }
 
-  const galleryCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM gallery_items").get() as { count: number }
-  ).count;
-
-  if (galleryCount === 0) {
-    const insertGallery = db.prepare(`
+  if ((await countTable("gallery_items")) === 0) {
+    const gallerySql = `
       INSERT INTO gallery_items (title, category, image_url, caption, is_active)
       VALUES (?, ?, ?, ?, 1)
-    `);
-    insertGallery.run(
+    `;
+    await dbRun(gallerySql, [
       "Official Pandara Showroom Identity",
       "showroom",
       "/images/brand/mahaveer-card.jpg",
       "M/S Mahaveer Motors — Complete Unit of Old Car Sale & Purchase, Re-Finance & Car Spa at Pandara, Bhubaneswar.",
-    );
-    insertGallery.run(
+    ]);
+    await dbRun(gallerySql, [
       "Flagship SUV Studio Inspection",
       "showroom",
       "/images/cars/fortuner.jpg",
       "200-point certified inspection bay ensuring verified mechanical condition.",
-    );
-    insertGallery.run(
+    ]);
+    await dbRun(gallerySql, [
       "Ceramic Polish & Detailing Bay",
       "car_spa",
       "/images/cars/creta.jpg",
       "Full interior deep-clean, paint correction, and ceramic glaze before delivery.",
-    );
-    insertGallery.run(
+    ]);
+    await dbRun(gallerySql, [
       "Customer Handover Ready Fleet",
       "deliveries",
       "/images/cars/city.jpg",
       "Same-day insurance endorsement and Odisha RTO RC transfer assistance.",
-    );
+    ]);
   }
 
-  const enquiryCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM enquiries").get() as { count: number }
-  ).count;
-
-  if (enquiryCount === 0) {
-    const firstCar = db.prepare("SELECT id FROM cars LIMIT 1").get() as { id: number };
-    const secondCar = db.prepare("SELECT id FROM cars LIMIT 1 OFFSET 1").get() as { id: number };
-    const insertEnq = db.prepare(`
+  if ((await countTable("enquiries")) === 0) {
+    const firstCar = await dbGet<{ id: number }>("SELECT id FROM cars ORDER BY id ASC LIMIT 1");
+    const secondCar = await dbGet<{ id: number }>("SELECT id FROM cars ORDER BY id ASC LIMIT 1 OFFSET 1");
+    const enqSql = `
       INSERT INTO enquiries (car_id, customer_name, phone, email, message, enquiry_type, status, assigned_to)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    insertEnq.run(
-      firstCar.id,
+    `;
+    await dbRun(enqSql, [
+      firstCar?.id ?? null,
       "Debashis Mohapatra",
       "9437098123",
       "debashis.m@example.com",
       "Interested in 2022 Toyota Fortuner 4x4. Can I book a test drive tomorrow at Pandara showroom with re-finance check?",
       "buy",
       "new",
-      "Jilu Prusty"
-    );
-    insertEnq.run(
-      secondCar.id,
+      "Jilu Prusty",
+    ]);
+    await dbRun(enqSql, [
+      secondCar?.id ?? null,
       "Satyajit Swain",
       "9861223344",
       "satyajit@example.com",
       "Looking for Creta SX(O) exchange quote against my 2019 Swift ZXI.",
       "sell_valuation",
       "contacted",
-      "Subham Mohanty"
-    );
-    insertEnq.run(
+      "Subham Mohanty",
+    ]);
+    await dbRun(enqSql, [
       null,
       "Lipsa Nayak",
       "9938112200",
@@ -845,29 +823,26 @@ function seedDefaults(db: DatabaseSync): void {
       "Need full Car Spa ceramic coating & interior steam polish quote for Honda City.",
       "car_spa",
       "qualified",
-      "Jilu Prusty"
-    );
+      "Jilu Prusty",
+    ]);
   }
 
-  const bookingCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM bookings").get() as { count: number }
-  ).count;
+  if ((await countTable("bookings")) === 0) {
+    const firstCar = await dbGet<{ id: number }>("SELECT id FROM cars ORDER BY id ASC LIMIT 1");
+    const secondCar = await dbGet<{ id: number }>("SELECT id FROM cars ORDER BY id ASC LIMIT 1 OFFSET 1");
+    const customer = await dbGet<{ id: number }>(
+      "SELECT id FROM users WHERE email = 'rahul.patnaik@example.com'"
+    );
 
-  if (bookingCount === 0) {
-    const firstCar = db.prepare("SELECT id FROM cars LIMIT 1").get() as { id: number };
-    const secondCar = db.prepare("SELECT id FROM cars LIMIT 1 OFFSET 1").get() as { id: number };
-    const customer = db
-      .prepare("SELECT id FROM users WHERE email = 'rahul.patnaik@example.com'")
-      .get() as { id: number };
-
-    const insertBooking = db.prepare(`
+    const bookingSql = `
       INSERT INTO bookings (booking_code, car_id, user_id, customer_name, customer_phone, customer_email, booking_type, scheduled_date, token_amount, status, dispute_reason, resolution_notes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    insertBooking.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(bookingSql, [
       "BK-MM101",
-      firstCar.id,
-      customer.id,
+      firstCar?.id ?? null,
+      customer?.id ?? null,
       "Rahul Patnaik",
       "9861044556",
       "rahul.patnaik@example.com",
@@ -876,12 +851,12 @@ function seedDefaults(db: DatabaseSync): void {
       21000,
       "confirmed",
       "",
-      "Token received via UPI; inspection sheet shared."
-    );
-    insertBooking.run(
+      "Token received via UPI; inspection sheet shared.",
+    ]);
+    await dbRun(bookingSql, [
       "BK-MM102",
-      secondCar.id,
-      customer.id,
+      secondCar?.id ?? null,
+      customer?.id ?? null,
       "Rahul Patnaik",
       "9861044556",
       "rahul.patnaik@example.com",
@@ -890,49 +865,44 @@ function seedDefaults(db: DatabaseSync): void {
       0,
       "pending",
       "",
-      ""
-    );
+      "",
+    ]);
   }
 
-  const txnCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM transactions").get() as { count: number }
-  ).count;
-
-  if (txnCount === 0) {
-    const booking = db.prepare("SELECT id, car_id, user_id FROM bookings LIMIT 1").get() as {
-      id: number;
-      car_id: number;
-      user_id: number;
-    };
-    const insertTxn = db.prepare(`
+  if ((await countTable("transactions")) === 0) {
+    const booking = await dbGet<{ id: number; car_id: number | null; user_id: number | null }>(
+      "SELECT id, car_id, user_id FROM bookings ORDER BY id ASC LIMIT 1"
+    );
+    const txnSql = `
       INSERT INTO transactions (txn_code, booking_id, user_id, car_id, customer_name, amount, commission_amount, txn_type, payment_method, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    insertTxn.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(txnSql, [
       "TXN-90218",
-      booking.id,
-      booking.user_id,
-      booking.car_id,
+      booking?.id ?? null,
+      booking?.user_id ?? null,
+      booking?.car_id ?? null,
       "Rahul Patnaik",
       21000,
       1050,
       "booking_token",
       "UPI (PhonePe)",
-      "completed"
-    );
-    insertTxn.run(
+      "completed",
+    ]);
+    await dbRun(txnSql, [
       "TXN-90219",
       null,
       null,
-      booking.car_id,
+      booking?.car_id ?? null,
       "Swagatika Dash",
       14500,
       2900,
       "car_spa",
       "Card / POS",
-      "completed"
-    );
-    insertTxn.run(
+      "completed",
+    ]);
+    await dbRun(txnSql, [
       "TXN-90220",
       null,
       null,
@@ -942,25 +912,22 @@ function seedDefaults(db: DatabaseSync): void {
       31250,
       "refinance_payout",
       "Bank Transfer (RTGS)",
-      "completed"
-    );
+      "completed",
+    ]);
   }
 
-  const ticketCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM tickets").get() as { count: number }
-  ).count;
-
-  if (ticketCount === 0) {
-    const customer = db
-      .prepare("SELECT id FROM users WHERE email = 'rahul.patnaik@example.com'")
-      .get() as { id: number };
-    const insertTicket = db.prepare(`
+  if ((await countTable("tickets")) === 0) {
+    const customer = await dbGet<{ id: number }>(
+      "SELECT id FROM users WHERE email = 'rahul.patnaik@example.com'"
+    );
+    const ticketSql = `
       INSERT INTO tickets (ticket_code, user_id, customer_name, customer_phone, customer_email, subject, channel, priority, status, assigned_to, messages_json)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    insertTicket.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(ticketSql, [
       "TKT-401",
-      customer.id,
+      customer?.id ?? null,
       "Rahul Patnaik",
       "9861044556",
       "rahul.patnaik@example.com",
@@ -982,9 +949,9 @@ function seedDefaults(db: DatabaseSync): void {
           text: "Form 29/30 is filed at Bhubaneswar RTO. Digital receipt will be uploaded within 24 hours.",
           at: "2026-12-08 12:15",
         },
-      ])
-    );
-    insertTicket.run(
+      ]),
+    ]);
+    await dbRun(ticketSql, [
       "TKT-402",
       null,
       "Manas Ranjan Sahu",
@@ -1002,81 +969,70 @@ function seedDefaults(db: DatabaseSync): void {
           text: "Do you offer 85% loan for salaried employees in Bhubaneswar?",
           at: "2026-12-09 10:10",
         },
-      ])
-    );
+      ]),
+    ]);
   }
 
-  const reviewCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM reviews").get() as { count: number }
-  ).count;
-
-  if (reviewCount === 0) {
-    const car1 = db.prepare("SELECT id FROM cars LIMIT 1").get() as { id: number };
-    const car2 = db.prepare("SELECT id FROM cars LIMIT 1 OFFSET 1").get() as { id: number };
-    const insertReview = db.prepare(`
+  if ((await countTable("reviews")) === 0) {
+    const car1 = await dbGet<{ id: number }>("SELECT id FROM cars ORDER BY id ASC LIMIT 1");
+    const car2 = await dbGet<{ id: number }>("SELECT id FROM cars ORDER BY id ASC LIMIT 1 OFFSET 1");
+    const revSql = `
       INSERT INTO reviews (car_id, author_name, rating, comment, moderation_status, flag_reason)
       VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    insertReview.run(
-      car1.id,
+    `;
+    await dbRun(revSql, [
+      car1?.id ?? null,
       "Sanjib Kumar Panda",
       5,
       "Bought our Fortuner from Jilu bhai at Pandara showroom. Cleanest vehicle history, zero hidden charges, and RC delivered right on time.",
       "approved",
-      ""
-    );
-    insertReview.run(
-      car2.id,
+      "",
+    ]);
+    await dbRun(revSql, [
+      car2?.id ?? null,
       "Ritika Mohanty",
       5,
       "Loved the showroom transparency and Car Spa ceramic finish before handover. Smooth re-finance approval too.",
       "approved",
-      ""
-    );
-    insertReview.run(
-      car1.id,
+      "",
+    ]);
+    await dbRun(revSql, [
+      car1?.id ?? null,
       "Guest Reviewer 88",
       2,
       "Check external spam promo link http://spam-deal-promo.example",
       "flagged",
-      "Contains suspicious external promotional URL"
-    );
+      "Contains suspicious external promotional URL",
+    ]);
   }
 
-  const notifCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM notifications").get() as { count: number }
-  ).count;
-
-  if (notifCount === 0) {
-    const insertNotif = db.prepare(`
+  if ((await countTable("notifications")) === 0) {
+    const notifSql = `
       INSERT INTO notifications (title, body, segment, priority, sent_by)
       VALUES (?, ?, ?, ?, ?)
-    `);
-    insertNotif.run(
+    `;
+    await dbRun(notifSql, [
       "Weekend Mega Exchange & Re-Finance Mela at Pandara",
       "Get instant on-spot valuation for your old car and up to ₹1,60,000 off on verified SUVs this weekend at New Cuttack Puri Bypass, Pandara.",
       "all",
       "promo",
-      "Jilu Prusty"
-    );
-    insertNotif.run(
+      "Jilu Prusty",
+    ]);
+    await dbRun(notifSql, [
       "Free Monsoon Car Spa Check-up",
       "Registered Mahaveer Motors customers receive complimentary AC sanitization & wax inspection.",
       "customers",
       "info",
-      "Subham Mohanty"
-    );
+      "Subham Mohanty",
+    ]);
   }
 
-  const settingsCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM site_settings").get() as { count: number }
-  ).count;
-
-  if (settingsCount === 0) {
-    const upsertSetting = db.prepare(`
+  if ((await countTable("site_settings")) === 0) {
+    const settingSql = `
       INSERT INTO site_settings (key, value_json) VALUES (?, ?)
-    `);
-    upsertSetting.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(settingSql, [
       "company_profile",
       JSON.stringify({
         companyName: "M/S Mahaveer Motors",
@@ -1090,9 +1046,9 @@ function seedDefaults(db: DatabaseSync): void {
         primaryPhone: "7751899701",
         secondaryPhone: "8249260969",
         workingHours: "Mon – Sun: 9:30 AM – 8:30 PM",
-      })
-    );
-    upsertSetting.run(
+      }),
+    ]);
+    await dbRun(settingSql, [
       "about_us",
       JSON.stringify({
         headline: "Trusted Pre-Owned Car Hub at Pandara, Bhubaneswar",
@@ -1107,9 +1063,9 @@ function seedDefaults(db: DatabaseSync): void {
         yearsExperience: "12+",
         carsDelivered: "1,850+",
         happyFamilies: "1,700+",
-      })
-    );
-    upsertSetting.run(
+      }),
+    ]);
+    await dbRun(settingSql, [
       "whatsapp_config",
       JSON.stringify({
         enabled: true,
@@ -1118,99 +1074,92 @@ function seedDefaults(db: DatabaseSync): void {
         defaultGreeting:
           "Namaste M/S Mahaveer Motors! I am interested in checking available certified pre-owned cars at your Bhubaneswar showroom.",
         buttonLabel: "Chat on WhatsApp",
-      })
-    );
-    upsertSetting.run(
+      }),
+    ]);
+    await dbRun(settingSql, [
       "social_links",
       JSON.stringify({
         facebook: "https://facebook.com",
         instagram: "https://instagram.com",
         youtube: "https://youtube.com",
         googleMaps: "https://maps.google.com/?q=Pandara+Bhubaneswar+751010",
-      })
-    );
+      }),
+    ]);
   }
 
-  const flagCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM feature_flags").get() as { count: number }
-  ).count;
-
-  if (flagCount === 0) {
-    const insertFlag = db.prepare(`
+  if ((await countTable("feature_flags")) === 0) {
+    const flagSql = `
       INSERT INTO feature_flags (key, label, description, enabled, config_json)
       VALUES (?, ?, ?, ?, ?)
-    `);
-    insertFlag.run(
+      ON CONFLICT DO NOTHING
+    `;
+    await dbRun(flagSql, [
       "enable_whatsapp_floating",
       "Floating WhatsApp Button",
       "Display persistent click-to-chat WhatsApp widget across public pages.",
       1,
-      "{}"
-    );
-    insertFlag.run(
+      "{}",
+    ]);
+    await dbRun(flagSql, [
       "enable_promo_popup",
       "Promotional Offer Popup",
       "Show active special offer modal on first homepage visit.",
       1,
-      "{}"
-    );
-    insertFlag.run(
+      "{}",
+    ]);
+    await dbRun(flagSql, [
       "enable_emi_calculator",
       "Interactive Re-Finance EMI Calculator",
       "Enable live down-payment & tenure EMI sliders on car details pages.",
       1,
-      "{}"
-    );
-    insertFlag.run(
+      "{}",
+    ]);
+    await dbRun(flagSql, [
       "enable_online_booking",
       "Test Drive & Token Reservation",
       "Allow buyers to schedule test drives and token reservations online.",
       1,
-      "{}"
-    );
-    insertFlag.run(
+      "{}",
+    ]);
+    await dbRun(flagSql, [
       "enable_ai_car_advisor",
       "Smart AI Car Match Assistant",
       "Enable intelligent car recommendation & budget matcher on catalog.",
       1,
-      "{}"
-    );
-    insertFlag.run(
+      "{}",
+    ]);
+    await dbRun(flagSql, [
       "require_dpdp_consent",
       "DPDP 2025 & Cookie Consent Banner",
       "Enforce explicit privacy & analytics consent prompt before tracking.",
       1,
-      "{}"
-    );
-    insertFlag.run(
+      "{}",
+    ]);
+    await dbRun(flagSql, [
       "maintenance_mode",
       "Maintenance Mode Banner",
       "Display scheduled maintenance notice on public storefront.",
       0,
-      "{}"
+      "{}",
+    ]);
+  }
+
+  if (!(await dbGet("SELECT id FROM app_version_config WHERE id = 1"))) {
+    await dbRun(
+      `INSERT INTO app_version_config (id, platform, current_version, min_required_version, force_update, update_message, release_notes)
+       VALUES (1, 'web', '2.4.0', '2.0.0', 0, ?, ?)
+       ON CONFLICT DO NOTHING`,
+      [
+        "A security and performance update is ready for M/S Mahaveer Motors.",
+        "Includes Cars24-inspired quick search, instant EMI calculator, and enhanced DPDP privacy controls.",
+      ]
     );
   }
 
-  const versionRow = db.prepare("SELECT id FROM app_version_config WHERE id = 1").get();
-  if (!versionRow) {
-    db.prepare(`
-      INSERT INTO app_version_config (id, platform, current_version, min_required_version, force_update, update_message, release_notes)
-      VALUES (1, 'web', '2.4.0', '2.0.0', 0, ?, ?)
-    `).run(
-      "A security and performance update is ready for M/S Mahaveer Motors.",
-      "Includes Cars24-inspired quick search, instant EMI calculator, and enhanced DPDP privacy controls."
+  if ((await countTable("audit_logs")) === 0) {
+    await dbRun(
+      `INSERT INTO audit_logs (actor_email, actor_role, action, entity_type, entity_id, details_json, ip_address)
+       VALUES ('system', 'system', 'SYSTEM_BOOTSTRAP', 'database', '1', '{"note":"Initial Bhubaneswar showroom inventory and 16-module admin governance seeded."}', '127.0.0.1')`
     );
   }
-
-  const auditCount = (
-    db.prepare("SELECT COUNT(*) AS count FROM audit_logs").get() as { count: number }
-  ).count;
-
-  if (auditCount === 0) {
-    db.prepare(`
-      INSERT INTO audit_logs (actor_email, actor_role, action, entity_type, entity_id, details_json, ip_address)
-      VALUES ('system', 'system', 'SYSTEM_BOOTSTRAP', 'database', '1', '{"note":"Initial Bhubaneswar showroom inventory and 16-module admin governance seeded."}', '127.0.0.1')
-    `).run();
-  }
-
 }

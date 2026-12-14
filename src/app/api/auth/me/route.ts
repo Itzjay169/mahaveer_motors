@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import {
   SESSION_COOKIE_NAME,
   getSessionFromRequest,
@@ -19,22 +19,27 @@ import { z } from "zod";
 import { parseValidatedBody } from "@/lib/api-guard";
 
 export async function GET(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   const user = await getSessionFromRequest(req);
   if (!user) {
-    return NextResponse.json({ user: null });
+    return NextResponse.json(
+      { user: null },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
-  return NextResponse.json({ user });
+  return NextResponse.json(
+    { user },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function DELETE(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) return jsonError("Forbidden origin", 403);
   const user = await getSessionFromRequest(req);
   if (user) {
-    const db = getDb();
-    db.prepare("UPDATE sessions SET revoked = 1 WHERE token_jti = ?").run(user.jti);
-    recordAuditLog({
+    await dbRun("UPDATE sessions SET revoked = 1 WHERE token_jti = ?", [user.jti]);
+    await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
       actorRole: user.role,
@@ -57,7 +62,7 @@ const changePassSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) return jsonError("Forbidden origin", 403);
   const user = await getSessionFromRequest(req);
   if (!user) return jsonError("Authentication required", 401);
@@ -71,32 +76,31 @@ export async function PATCH(req: NextRequest) {
   const parsed = await parseValidatedBody(req, changePassSchema);
   if ("errorResponse" in parsed) return parsed.errorResponse;
 
-  const db = getDb();
-  const row = db
-    .prepare("SELECT password_hash FROM users WHERE id = ?")
-    .get(user.id) as { password_hash: string } | undefined;
+  const row = await dbGet<{ password_hash: string }>(
+    "SELECT password_hash FROM users WHERE id = ?",
+    [user.id]
+  );
 
   if (!row || !verifyPassword(parsed.data.currentPassword, row.password_hash)) {
     return jsonError("Current password is incorrect", 400);
   }
 
-  db.prepare(
-    `UPDATE users SET password_hash = ?, name = COALESCE(?, name), phone = COALESCE(?, phone) WHERE id = ?`
-  ).run(
-    hashPassword(parsed.data.newPassword),
-    parsed.data.name ? sanitizePlainText(parsed.data.name) : null,
-    parsed.data.phone ? sanitizePlainText(parsed.data.phone) : null,
-    user.id
+  await dbRun(
+    `UPDATE users SET password_hash = ?, name = COALESCE(?, name), phone = COALESCE(?, phone) WHERE id = ?`,
+    [
+      hashPassword(parsed.data.newPassword),
+      parsed.data.name ? sanitizePlainText(parsed.data.name) : null,
+      parsed.data.phone ? sanitizePlainText(parsed.data.phone) : null,
+      user.id,
+    ]
   );
 
-  // A password change signs every *other* device out (if the old password was stolen, the
-  // thief's session must not survive the change). The current session stays signed in.
-  db.prepare("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND token_jti != ?").run(
+  await dbRun("UPDATE sessions SET revoked = 1 WHERE user_id = ? AND token_jti != ?", [
     user.id,
-    user.jti
-  );
+    user.jti,
+  ]);
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: user.id,
     actorEmail: user.email,
     actorRole: user.role,

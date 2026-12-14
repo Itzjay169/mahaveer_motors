@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
-import { getDb, isServerlessEphemeralDb } from "./db";
+import { dbGet, dbRun, isServerlessEphemeralDb } from "./db";
 
 export const SESSION_COOKIE_NAME = "mm_session";
 
@@ -68,11 +68,11 @@ export async function signSessionToken(payload: {
     .sign(getJwtSecretBytes());
 }
 
-function getRolePermissions(roleName: string): string[] {
-  const db = getDb();
-  const row = db
-    .prepare("SELECT permissions_json FROM roles WHERE name = ?")
-    .get(roleName) as { permissions_json?: string } | undefined;
+async function getRolePermissions(roleName: string): Promise<string[]> {
+  const row = await dbGet<{ permissions_json?: string }>(
+    "SELECT permissions_json FROM roles WHERE name = ?",
+    [roleName]
+  );
   if (!row?.permissions_json) return [];
   try {
     const parsed = JSON.parse(row.permissions_json);
@@ -98,50 +98,41 @@ async function resolveToken(token: string | undefined): Promise<AuthSessionUser 
     const jwtRole = String(verified.payload.role ?? "");
     if (!sub || !jti) return null;
 
-    const db = getDb();
-    const sessionRow = db
-      .prepare(
-        `SELECT s.id, s.revoked, s.expires_at, u.id AS user_id, u.name, u.email, u.phone, u.role, u.status, u.is_verified
-         FROM sessions s
-         JOIN users u ON u.id = s.user_id
-         WHERE s.token_jti = ? AND u.id = ?`
-      )
-      .get(jti, Number(sub)) as
-      | {
-          id: number;
-          revoked: number;
-          expires_at: string;
-          user_id: number;
-          name: string;
-          email: string;
-          phone: string;
-          role: string;
-          status: string;
-          is_verified: number;
-        }
-      | undefined;
+    const sessionRow = await dbGet<{
+      id: number;
+      revoked: number;
+      expires_at: string;
+      user_id: number;
+      name: string;
+      email: string;
+      phone: string;
+      role: string;
+      status: string;
+      is_verified: number;
+    }>(
+      `SELECT s.id, s.revoked, s.expires_at, u.id AS user_id, u.name, u.email, u.phone, u.role, u.status, u.is_verified
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_jti = ? AND u.id = ?`,
+      [jti, Number(sub)]
+    );
 
     if (!sessionRow) {
-      // On serverless hosts (e.g. Vercel /tmp), route handlers run in separate lambdas with
-      // unshared /tmp SQLite files. Fall back to verifying the signed JWT against seeded users.
       if (!isServerlessEphemeralDb() || !jwtEmail || !jwtRole) return null;
-      const userRow = db
-        .prepare(
-          `SELECT id, name, email, phone, role, status, is_verified
-           FROM users
-           WHERE LOWER(email) = ? AND role = ?`
-        )
-        .get(jwtEmail, jwtRole) as
-        | {
-            id: number;
-            name: string;
-            email: string;
-            phone: string;
-            role: string;
-            status: string;
-            is_verified: number;
-          }
-        | undefined;
+      const userRow = await dbGet<{
+        id: number;
+        name: string;
+        email: string;
+        phone: string;
+        role: string;
+        status: string;
+        is_verified: number;
+      }>(
+        `SELECT id, name, email, phone, role, status, is_verified
+         FROM users
+         WHERE LOWER(email) = ? AND role = ?`,
+        [jwtEmail, jwtRole]
+      );
       if (!userRow || userRow.status !== "active") return null;
       return {
         id: userRow.id,
@@ -151,7 +142,7 @@ async function resolveToken(token: string | undefined): Promise<AuthSessionUser 
         role: userRow.role,
         status: userRow.status,
         isVerified: userRow.is_verified === 1,
-        permissions: getRolePermissions(userRow.role),
+        permissions: await getRolePermissions(userRow.role),
         jti,
       };
     }
@@ -160,9 +151,9 @@ async function resolveToken(token: string | undefined): Promise<AuthSessionUser 
     if (new Date(sessionRow.expires_at).getTime() <= Date.now()) return null;
     if (sessionRow.status !== "active") return null;
 
-    db.prepare("UPDATE sessions SET last_active_at = datetime('now') WHERE id = ?").run(
-      sessionRow.id
-    );
+    await dbRun("UPDATE sessions SET last_active_at = datetime('now') WHERE id = ?", [
+      sessionRow.id,
+    ]);
 
     return {
       id: sessionRow.user_id,
@@ -172,7 +163,7 @@ async function resolveToken(token: string | undefined): Promise<AuthSessionUser 
       role: sessionRow.role,
       status: sessionRow.status,
       isVerified: sessionRow.is_verified === 1,
-      permissions: getRolePermissions(sessionRow.role),
+      permissions: await getRolePermissions(sessionRow.role),
       jti,
     };
   } catch {

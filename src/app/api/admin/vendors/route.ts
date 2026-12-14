@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { dbAll, dbInsert, dbRun } from "@/lib/db";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { getClientIp, recordAuditLog, sanitizePlainText } from "@/lib/security";
 import { z } from "zod";
@@ -8,9 +8,11 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true, permission: "vendors:manage" });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const vendors = db.prepare("SELECT * FROM vendors ORDER BY id DESC").all();
-  return NextResponse.json({ vendors }, { headers: guard.headers });
+  const vendors = await dbAll("SELECT * FROM vendors ORDER BY id DESC");
+  return NextResponse.json(
+    { vendors },
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 const vendorSchema = z.object({
@@ -30,33 +32,31 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  const db = getDb();
-  const res = db
-    .prepare(
-      `INSERT INTO vendors (company_name, contact_person, phone, email, city, kyc_status, commission_rate, status)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, 'active')`
-    )
-    .run(
+  const id = await dbInsert(
+    `INSERT INTO vendors (company_name, contact_person, phone, email, city, kyc_status, commission_rate, status)
+     VALUES (?, ?, ?, ?, ?, 'pending', ?, 'active')`,
+    [
       sanitizePlainText(d.companyName),
       sanitizePlainText(d.contactPerson),
       sanitizePlainText(d.phone),
       sanitizePlainText(d.email),
       sanitizePlainText(d.city),
-      d.commissionRate
-    );
+      d.commissionRate,
+    ]
+  );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
     action: "VENDOR_ONBOARDED",
     entityType: "vendor",
-    entityId: Number(res.lastInsertRowid),
+    entityId: id,
     details: { companyName: d.companyName },
     ipAddress: getClientIp(req),
   });
 
-  return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
 }
 
 const patchVendorSchema = z.object({
@@ -74,18 +74,19 @@ export async function PATCH(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  const db = getDb();
   if (d.settlePayout) {
-    db.prepare(
-      "UPDATE vendors SET total_payout = total_payout + pending_payout, pending_payout = 0 WHERE id = ?"
-    ).run(d.id);
+    await dbRun(
+      "UPDATE vendors SET total_payout = total_payout + pending_payout, pending_payout = 0 WHERE id = ?",
+      [d.id]
+    );
   } else {
-    db.prepare(
-      "UPDATE vendors SET kyc_status = COALESCE(?, kyc_status), status = COALESCE(?, status) WHERE id = ?"
-    ).run(d.kycStatus ?? null, d.status ?? null, d.id);
+    await dbRun(
+      "UPDATE vendors SET kyc_status = COALESCE(?, kyc_status), status = COALESCE(?, status) WHERE id = ?",
+      [d.kycStatus ?? null, d.status ?? null, d.id]
+    );
   }
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,

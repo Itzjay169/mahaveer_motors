@@ -5,5 +5,8 @@ export const dynamic = "force-dynamic";
 
 // Same data the storefront pages render with (expired offers/coupons already filtered out).
 export async function GET() {
-  return NextResponse.json(getPublicSiteContent());
+  const content = await getPublicSiteContent();
+  return NextResponse.json(content, {
+    headers: { "Cache-Control": "no-store, max-age=0" },
+  });
 }

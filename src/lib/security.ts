@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "./db";
+import { dbRun } from "./db";
 
 // Lock #7: Input hygiene for plain-text fields and the limited-HTML car description.
 //
@@ -141,7 +141,7 @@ export function checkRateLimit(
   return { ok: true, remaining: limit - current.count, retryAfterSeconds: 0 };
 }
 
-export function recordAuditLog(params: {
+export async function recordAuditLog(params: {
   actorId?: number | null;
   actorEmail?: string;
   actorRole?: string;
@@ -150,22 +150,21 @@ export function recordAuditLog(params: {
   entityId?: string | number;
   details?: Record<string, unknown>;
   ipAddress?: string;
-}): void {
+}): Promise<void> {
   try {
-    const db = getDb();
-    const stmt = db.prepare(`
-      INSERT INTO audit_logs (actor_id, actor_email, actor_role, action, entity_type, entity_id, details_json, ip_address)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    stmt.run(
-      params.actorId ?? null,
-      params.actorEmail ?? "system",
-      params.actorRole ?? "system",
-      params.action,
-      params.entityType,
-      String(params.entityId ?? ""),
-      JSON.stringify(params.details ?? {}),
-      params.ipAddress ?? "127.0.0.1"
+    await dbRun(
+      `INSERT INTO audit_logs (actor_id, actor_email, actor_role, action, entity_type, entity_id, details_json, ip_address)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        params.actorId ?? null,
+        params.actorEmail ?? "system",
+        params.actorRole ?? "system",
+        params.action,
+        params.entityType,
+        String(params.entityId ?? ""),
+        JSON.stringify(params.details ?? {}),
+        params.ipAddress ?? "127.0.0.1",
+      ]
     );
   } catch {
     // Audit logging should not crash non-critical reads, though DB errors surface elsewhere

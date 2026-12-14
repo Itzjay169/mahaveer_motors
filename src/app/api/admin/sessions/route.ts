@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { dbAll, dbRun } from "@/lib/db";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { getClientIp, recordAuditLog } from "@/lib/security";
 import { z } from "zod";
@@ -8,20 +8,17 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true, permission: "users:manage" });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const sessions = db
-    .prepare(
-      `SELECT s.*, u.name AS user_name, u.email AS user_email, u.role AS user_role
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       ORDER BY s.last_active_at DESC, s.id DESC
-       LIMIT 60`
-    )
-    .all();
+  const sessions = await dbAll(
+    `SELECT s.*, u.name AS user_name, u.email AS user_email, u.role AS user_role
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     ORDER BY s.last_active_at DESC, s.id DESC
+     LIMIT 60`
+  );
 
   return NextResponse.json(
     { sessions, currentJti: guard.user.jti },
-    { headers: guard.headers }
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
   );
 }
 
@@ -36,10 +33,9 @@ export async function DELETE(req: NextRequest) {
   const parsed = await parseValidatedBody(req, revokeSchema);
   if ("errorResponse" in parsed) return parsed.errorResponse;
 
-  const db = getDb();
-  db.prepare("UPDATE sessions SET revoked = 1 WHERE id = ?").run(parsed.data.sessionId);
+  await dbRun("UPDATE sessions SET revoked = 1 WHERE id = ?", [parsed.data.sessionId]);
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,

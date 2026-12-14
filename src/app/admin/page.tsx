@@ -6,7 +6,7 @@ import { AdminDashboardShell } from "@/components/admin/AdminDashboardShell";
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
-  ensureSeeded();
+  await ensureSeeded();
   const session = await getServerSession();
 
   if (!session || !isStaffRole(session.role)) {

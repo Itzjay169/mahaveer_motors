@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { dbAll, dbInsert } from "@/lib/db";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { getClientIp, recordAuditLog, sanitizePlainText } from "@/lib/security";
 import { z } from "zod";
@@ -8,11 +8,11 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const notifications = db
-    .prepare("SELECT * FROM notifications ORDER BY id DESC LIMIT 50")
-    .all();
-  return NextResponse.json({ notifications }, { headers: guard.headers });
+  const notifications = await dbAll("SELECT * FROM notifications ORDER BY id DESC LIMIT 50");
+  return NextResponse.json(
+    { notifications },
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 const notifSchema = z.object({
@@ -30,30 +30,28 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  const db = getDb();
-  const res = db
-    .prepare(
-      `INSERT INTO notifications (title, body, segment, priority, sent_by)
-       VALUES (?, ?, ?, ?, ?)`
-    )
-    .run(
+  const id = await dbInsert(
+    `INSERT INTO notifications (title, body, segment, priority, sent_by)
+     VALUES (?, ?, ?, ?, ?)`,
+    [
       sanitizePlainText(d.title),
       sanitizePlainText(d.body),
       d.segment,
       d.priority,
-      guard.user.name
-    );
+      guard.user.name,
+    ]
+  );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
     action: "NOTIFICATION_BROADCAST",
     entityType: "notification",
-    entityId: Number(res.lastInsertRowid),
+    entityId: id,
     details: { segment: d.segment, priority: d.priority },
     ipAddress: getClientIp(req),
   });
 
-  return NextResponse.json({ ok: true, id: Number(res.lastInsertRowid) }, { status: 201, headers: guard.headers });
+  return NextResponse.json({ ok: true, id }, { status: 201, headers: guard.headers });
 }

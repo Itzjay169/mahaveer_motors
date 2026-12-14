@@ -22,7 +22,7 @@ export async function requireAuth(
   req: NextRequest,
   options?: { staffOnly?: boolean; permission?: string | string[] }
 ): Promise<GuardResult | NextResponse> {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) {
     return jsonError("Forbidden origin", 403);
   }

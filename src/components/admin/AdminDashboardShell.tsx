@@ -23,6 +23,7 @@ import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
 import { Theme } from "@astryxdesign/core/theme";
 import { neutralTheme } from "@astryxdesign/theme-neutral/built";
 import { CarItem, SiteContentData } from "@/lib/types";
+import { notifyLiveChange, useLiveSync } from "@/lib/live-sync";
 import { OverviewData, OverviewTab } from "./OverviewTab";
 import { CarsManagerTab } from "./CarsManagerTab";
 import { CmsSettingsTab } from "./CmsSettingsTab";
@@ -135,7 +136,7 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- payloads come from our own admin API
     const load = async (url: string, apply: (data: any) => void, perms?: string[]) => {
       if (!canAccess(user, perms)) return;
-      const res = await fetch(url);
+      const res = await fetch(url, { cache: "no-store" });
       if (res.ok) apply(await res.json());
     };
     await Promise.allSettled([
@@ -157,6 +158,11 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
     ]);
   }, [user]);
 
+  const handleMutationRefresh = useCallback(async () => {
+    await refreshAll();
+    notifyLiveChange();
+  }, [refreshAll]);
+
   useEffect(() => {
     // started from a timer (not synchronously) so the first render is never blocked
     const timer = setTimeout(() => {
@@ -164,6 +170,10 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
     }, 0);
     return () => clearTimeout(timer);
   }, [refreshAll]);
+
+  useLiveSync(() => {
+    void refreshAll();
+  }, 20_000);
 
   const signOut = async () => {
     await fetch("/api/auth/me", { method: "DELETE" });
@@ -290,12 +300,12 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
             <CarsManagerTab
               cars={cars}
               categories={cmsData?.categories || []}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
           {activeTab === "cms" &&
             (cmsData ? (
-              <CmsSettingsTab cmsData={cmsData} onRefresh={refreshAll} />
+              <CmsSettingsTab cmsData={cmsData} onRefresh={handleMutationRefresh} />
             ) : (
               // The form copies the saved settings when it first renders, so wait for them -
               // otherwise saving would overwrite the real contact details with placeholders.
@@ -305,18 +315,18 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
             <OffersCouponsTab
               offers={cmsData?.offers || []}
               coupons={coupons}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
           {activeTab === "bookings" && (
             <BookingsEnquiriesTab
               bookings={bookings}
               enquiries={enquiries}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
           {activeTab === "payments" && (
-            <PaymentsTab transactions={transactions} onRefresh={refreshAll} />
+            <PaymentsTab transactions={transactions} onRefresh={handleMutationRefresh} />
           )}
           {activeTab === "users" && (
             <UsersRolesSessionsTab
@@ -324,24 +334,24 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
               roles={usersData.roles}
               sessions={sessionsData.sessions}
               currentJti={sessionsData.currentJti}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
           {activeTab === "vendors" && (
-            <VendorsTab vendors={vendors} onRefresh={refreshAll} />
+            <VendorsTab vendors={vendors} onRefresh={handleMutationRefresh} />
           )}
           {activeTab === "support" && (
             <SupportModerationTab
               tickets={tickets}
               reviews={reviews}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
           {activeTab === "notifications" && (
             <NotificationsReportsAuditTab
               notifications={notifications}
               auditLogs={auditLogs}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
           {activeTab === "settings" && (
@@ -352,7 +362,7 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
               flags={flagsData.flags}
               versionConfig={flagsData.versionConfig}
               userEmail={user.email}
-              onRefresh={refreshAll}
+              onRefresh={handleMutationRefresh}
             />
           )}
         </main>

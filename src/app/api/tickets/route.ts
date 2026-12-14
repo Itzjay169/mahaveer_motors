@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbAll, dbGet, dbInsert, dbRun } from "@/lib/db";
 import { getSessionFromRequest, hasPermission, isStaffRole } from "@/lib/auth";
 import { parseValidatedBody } from "@/lib/api-guard";
 import { ticketSchema } from "@/lib/validation";
@@ -17,30 +17,33 @@ import {
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   const session = await getSessionFromRequest(req);
   if (!session) return jsonError("Authentication required", 401);
 
-  const db = getDb();
   if (isStaffRole(session.role)) {
     if (!hasPermission(session, "tickets:manage")) {
       return jsonError("Insufficient role permissions", 403);
     }
-    const tickets = db
-      .prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC")
-      .all();
-    return NextResponse.json({ tickets });
+    const tickets = await dbAll("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC");
+    return NextResponse.json(
+      { tickets },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
 
-  // Lock #4: Customers only see their own support tickets
-  const ownTickets = db
-    .prepare("SELECT * FROM tickets WHERE user_id = ? ORDER BY updated_at DESC, id DESC")
-    .all(session.id);
-  return NextResponse.json({ tickets: ownTickets });
+  const ownTickets = await dbAll(
+    "SELECT * FROM tickets WHERE user_id = ? ORDER BY updated_at DESC, id DESC",
+    [session.id]
+  );
+  return NextResponse.json(
+    { tickets: ownTickets },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) return jsonError("Forbidden origin", 403);
 
   const ip = getClientIp(req);
@@ -70,13 +73,10 @@ export async function POST(req: NextRequest) {
     },
   ];
 
-  const db = getDb();
-  const res = db
-    .prepare(
-      `INSERT INTO tickets (ticket_code, user_id, customer_name, customer_phone, customer_email, subject, channel, priority, status, messages_json)
-       VALUES (?, ?, ?, ?, ?, ?, 'web', ?, 'open', ?)`
-    )
-    .run(
+  const ticketId = await dbInsert(
+    `INSERT INTO tickets (ticket_code, user_id, customer_name, customer_phone, customer_email, subject, channel, priority, status, messages_json)
+     VALUES (?, ?, ?, ?, ?, ?, 'web', ?, 'open', ?)`,
+    [
       ticketCode,
       session?.id ?? null,
       customerName,
@@ -84,8 +84,9 @@ export async function POST(req: NextRequest) {
       customerEmail,
       subject,
       d.priority,
-      JSON.stringify(initialMessages)
-    );
+      JSON.stringify(initialMessages),
+    ]
+  );
 
   const webform = await forwardToWebform({
     subject: `Support Ticket ${ticketCode}: ${subject}`,
@@ -99,7 +100,7 @@ export async function POST(req: NextRequest) {
     },
   });
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: session?.id ?? null,
     actorEmail: session?.email || d.customerEmail || "guest",
     actorRole: session?.role || "guest",
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
   });
 
   return NextResponse.json(
-    { ok: true, id: Number(res.lastInsertRowid), ticketCode },
+    { ok: true, id: ticketId, ticketCode },
     { status: 201 }
   );
 }
@@ -125,7 +126,7 @@ const patchTicketSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) return jsonError("Forbidden origin", 403);
   const session = await getSessionFromRequest(req);
   if (!session) return jsonError("Authentication required", 401);
@@ -134,19 +135,14 @@ export async function PATCH(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  const db = getDb();
-  const ticket = db
-    .prepare("SELECT * FROM tickets WHERE id = ?")
-    .get(d.id) as
-    | {
-        id: number;
-        user_id: number | null;
-        status: string;
-        priority: string;
-        assigned_to: string;
-        messages_json: string;
-      }
-    | undefined;
+  const ticket = await dbGet<{
+    id: number;
+    user_id: number | null;
+    status: string;
+    priority: string;
+    assigned_to: string;
+    messages_json: string;
+  }>("SELECT * FROM tickets WHERE id = ?", [d.id]);
 
   if (!ticket) return jsonError("Ticket not found", 404);
 
@@ -174,23 +170,24 @@ export async function PATCH(req: NextRequest) {
     });
   }
 
-  db.prepare(
+  await dbRun(
     `UPDATE tickets SET
       status = ?,
       priority = ?,
       assigned_to = ?,
       messages_json = ?,
       updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(
-    staff && d.status ? d.status : ticket.status,
-    staff && d.priority ? d.priority : ticket.priority,
-    staff && d.assignedTo ? sanitizePlainText(d.assignedTo) : ticket.assigned_to,
-    JSON.stringify(messages),
-    ticket.id
+     WHERE id = ?`,
+    [
+      staff && d.status ? d.status : ticket.status,
+      staff && d.priority ? d.priority : ticket.priority,
+      staff && d.assignedTo ? sanitizePlainText(d.assignedTo) : ticket.assigned_to,
+      JSON.stringify(messages),
+      ticket.id,
+    ]
   );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: session.id,
     actorEmail: session.email,
     actorRole: session.role,

@@ -18,6 +18,7 @@ import {
   Star,
 } from "lucide-react";
 import { CarItem, SiteContentData } from "@/lib/types";
+import { notifyLiveChange } from "@/lib/live-sync";
 import {
   buildTelUrl,
   buildWhatsAppUrl,
@@ -107,6 +108,7 @@ export function CarDetailsClient({
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        notifyLiveChange();
         setBookOk(true);
         setBookMsg(
           `Request received! Reference ${data.bookingCode}. Our Pandara showroom team will contact you to confirm your ${bookType === "token_reservation" ? "₹11,000 refundable token reservation" : "test drive"} slot.`

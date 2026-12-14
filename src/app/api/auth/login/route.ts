@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbGet, dbRun } from "@/lib/db";
 import {
   SESSION_COOKIE_NAME,
   signSessionToken,
@@ -20,7 +20,7 @@ import { parseValidatedBody } from "@/lib/api-guard";
 import { loginSchema } from "@/lib/validation";
 
 export async function POST(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) {
     return jsonError("Forbidden origin", 403);
   }
@@ -38,29 +38,25 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in body) return body.errorResponse;
 
   const email = body.data.email.trim().toLowerCase();
-  const db = getDb();
-  const user = db
-    .prepare(
-      `SELECT id, name, email, phone, password_hash, role, status, is_verified, failed_login_attempts, locked_until
-       FROM users WHERE LOWER(email) = ?`
-    )
-    .get(email) as
-    | {
-        id: number;
-        name: string;
-        email: string;
-        phone: string;
-        password_hash: string;
-        role: string;
-        status: string;
-        is_verified: number;
-        failed_login_attempts: number;
-        locked_until: string | null;
-      }
-    | undefined;
+  const user = await dbGet<{
+    id: number;
+    name: string;
+    email: string;
+    phone: string;
+    password_hash: string;
+    role: string;
+    status: string;
+    is_verified: number;
+    failed_login_attempts: number;
+    locked_until: string | null;
+  }>(
+    `SELECT id, name, email, phone, password_hash, role, status, is_verified, failed_login_attempts, locked_until
+     FROM users WHERE LOWER(email) = ?`,
+    [email]
+  );
 
   if (!user) {
-    recordAuditLog({
+    await recordAuditLog({
       actorEmail: email,
       actorRole: "anonymous",
       action: "LOGIN_FAILED_UNKNOWN_USER",
@@ -81,20 +77,19 @@ export async function POST(req: NextRequest) {
       429
     );
   }
-  // Once a lock has run out the failure counter starts again from zero. Before, the old
-  // count (5) was kept, so a single typo after the lock re-locked the account for 15 min.
   const lockHasExpired = lockedUntilMs <= Date.now();
 
   const passwordValid = verifyPassword(body.data.password, user.password_hash);
   if (!passwordValid) {
-    const nextFails = (lockHasExpired ? 0 : user.failed_login_attempts) + 1;
+    const nextFails = (lockHasExpired ? 0 : Number(user.failed_login_attempts || 0)) + 1;
     const lockUntil =
       nextFails >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
-    db.prepare(
-      `UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?`
-    ).run(nextFails, lockUntil, user.id);
+    await dbRun(
+      `UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?`,
+      [nextFails, lockUntil, user.id]
+    );
 
-    recordAuditLog({
+    await recordAuditLog({
       actorId: user.id,
       actorEmail: user.email,
       actorRole: user.role,
@@ -127,16 +122,18 @@ export async function POST(req: NextRequest) {
   const ua = req.headers.get("user-agent") || "";
   const deviceName = parseDeviceName(ua);
 
-  db.prepare(
-    `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now') WHERE id = ?`
-  ).run(user.id);
+  await dbRun(
+    `UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now') WHERE id = ?`,
+    [user.id]
+  );
 
-  db.prepare(
+  await dbRun(
     `INSERT INTO sessions (user_id, token_jti, device_name, user_agent, ip_address, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(user.id, jti, deviceName, ua.slice(0, 240), ip, expiresAt);
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [user.id, jti, deviceName, ua.slice(0, 240), ip, expiresAt]
+  );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: user.id,
     actorEmail: user.email,
     actorRole: user.role,

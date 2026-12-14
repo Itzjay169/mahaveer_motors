@@ -6,8 +6,8 @@ import { CheckCircle2, MapPin, Phone, ShieldCheck, Sparkles, Wrench } from "luci
 
 export const dynamic = "force-dynamic";
 
-export default function AboutPage() {
-  const content = getPublicSiteContent();
+export default async function AboutPage() {
+  const content = await getPublicSiteContent();
   const company = content.settings.company_profile;
   const about = content.settings.about_us;
 

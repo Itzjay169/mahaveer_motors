@@ -24,6 +24,7 @@ import {
 import { Carousel } from "@astryxdesign/core/Carousel";
 import { useSnapPaging } from "@astryxdesign/core/SnapPaging";
 import { CarItem, SiteContentData } from "@/lib/types";
+import { notifyLiveChange } from "@/lib/live-sync";
 import { buildWhatsAppUrl, formatINR, formatPhoneDisplay } from "@/lib/format";
 import { StorefrontShell } from "./StorefrontShell";
 import { CarCarousel } from "./CarCarousel";
@@ -126,6 +127,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        notifyLiveChange();
         setSellOk(true);
         setSellStatus("Valuation request received! Jilu Prusty's team will call you shortly.");
         setSellReg("");
@@ -183,6 +185,7 @@ export function HomeClient({ content, cars }: HomeClientProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        notifyLiveChange();
         setContactOk(true);
         setContactSent("Enquiry submitted! Our Pandara showroom desk will reach out right away.");
         setContactName("");

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbAll, dbGet } from "@/lib/db";
 import { checkRateLimit, getClientIp, isAllowedOrigin, jsonError } from "@/lib/security";
 import { calculateMonthlyEmi, formatINR } from "@/lib/format";
 import { CarRow, formatCarDto } from "@/lib/cars";
@@ -30,7 +30,7 @@ function parseBudgetFromText(text: string): number {
 }
 
 export async function POST(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) return jsonError("Forbidden origin", 403);
 
   const ip = getClientIp(req);
@@ -46,22 +46,19 @@ export async function POST(req: NextRequest) {
   const parsed = advisorSchema.safeParse(raw);
   if (!parsed.success) return jsonError("Please enter a car preference or budget query", 400);
 
-  const db = getDb();
-  const flag = db
-    .prepare("SELECT enabled FROM feature_flags WHERE key = 'enable_ai_car_advisor'")
-    .get() as { enabled: number } | undefined;
-  if (flag && flag.enabled === 0) {
+  const flag = await dbGet<{ enabled: number }>(
+    "SELECT enabled FROM feature_flags WHERE key = 'enable_ai_car_advisor'"
+  );
+  if (flag && Number(flag.enabled) === 0) {
     return jsonError("AI Car Advisor is currently disabled by administrator.", 403);
   }
 
-  const rows = db
-    .prepare(
-      `SELECT c.*, cat.name AS category_name
-       FROM cars c
-       LEFT JOIN categories cat ON cat.id = c.category_id
-       WHERE c.status = 'published'`
-    )
-    .all() as unknown as CarRow[];
+  const rows = await dbAll<CarRow>(
+    `SELECT c.*, cat.name AS category_name
+     FROM cars c
+     LEFT JOIN categories cat ON cat.id = c.category_id
+     WHERE c.status = 'published'`
+  );
 
   const qLower = parsed.data.query.toLowerCase();
   const parsedBudget = parsed.data.maxBudget || parseBudgetFromText(qLower);

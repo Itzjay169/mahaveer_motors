@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbAll, dbInsert, dbRun } from "@/lib/db";
 import { getSessionFromRequest, hasPermission, isStaffRole } from "@/lib/auth";
 import { carExists } from "@/lib/refs";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
@@ -16,43 +17,43 @@ import {
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  ensureSeeded();
-  const db = getDb();
+  await ensureSeeded();
   const session = await getSessionFromRequest(req);
   const staff = Boolean(
     session && isStaffRole(session.role) && hasPermission(session, "moderation:manage")
   );
 
   if (staff && req.nextUrl.searchParams.get("all") === "true") {
-    const rows = db
-      .prepare(
-        `SELECT r.*, c.brand, c.model
-         FROM reviews r
-         LEFT JOIN cars c ON c.id = r.car_id
-         ORDER BY r.created_at DESC, r.id DESC`
-      )
-      .all();
-    return NextResponse.json({ reviews: rows });
+    const rows = await dbAll(
+      `SELECT r.*, c.brand, c.model
+       FROM reviews r
+       LEFT JOIN cars c ON c.id = r.car_id
+       ORDER BY r.created_at DESC, r.id DESC`
+    );
+    return NextResponse.json(
+      { reviews: rows },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
 
   const carId = req.nextUrl.searchParams.get("carId");
   const rows = carId
-    ? db
-        .prepare(
-          "SELECT id, car_id, author_name, rating, comment, created_at FROM reviews WHERE car_id = ? AND moderation_status = 'approved' ORDER BY id DESC"
-        )
-        .all(Number(carId))
-    : db
-        .prepare(
-          "SELECT r.id, r.car_id, r.author_name, r.rating, r.comment, r.created_at, c.brand, c.model FROM reviews r LEFT JOIN cars c ON c.id = r.car_id WHERE r.moderation_status = 'approved' ORDER BY r.id DESC LIMIT 12"
-        )
-        .all();
+    ? await dbAll(
+        "SELECT id, car_id, author_name, rating, comment, created_at FROM reviews WHERE car_id = ? AND moderation_status = 'approved' ORDER BY id DESC",
+        [Number(carId)]
+      )
+    : await dbAll(
+        "SELECT r.id, r.car_id, r.author_name, r.rating, r.comment, r.created_at, c.brand, c.model FROM reviews r LEFT JOIN cars c ON c.id = r.car_id WHERE r.moderation_status = 'approved' ORDER BY r.id DESC LIMIT 12"
+      );
 
-  return NextResponse.json({ reviews: rows });
+  return NextResponse.json(
+    { reviews: rows },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(req: NextRequest) {
-  ensureSeeded();
+  await ensureSeeded();
   if (!isAllowedOrigin(req)) return jsonError("Forbidden origin", 403);
 
   const ip = getClientIp(req);
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  if (d.carId && !carExists(d.carId)) {
+  if (d.carId && !(await carExists(d.carId))) {
     return jsonError("This vehicle is no longer available.", 404);
   }
 
@@ -75,26 +76,24 @@ export async function POST(req: NextRequest) {
   const flagReason = hasUrl ? "Auto-flagged: contains external URL" : "";
 
   const session = await getSessionFromRequest(req);
-  const db = getDb();
-  const res = db
-    .prepare(
-      `INSERT INTO reviews (car_id, user_id, author_name, rating, comment, moderation_status, flag_reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const createdId = await dbInsert(
+    `INSERT INTO reviews (car_id, user_id, author_name, rating, comment, moderation_status, flag_reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
       d.carId ?? null,
       session?.id ?? null,
       sanitizePlainText(d.authorName),
       d.rating,
       sanitizePlainText(d.comment),
       moderationStatus,
-      flagReason
-    );
+      flagReason,
+    ]
+  );
 
   return NextResponse.json(
     {
       ok: true,
-      id: Number(res.lastInsertRowid),
+      id: createdId,
       moderationStatus,
       message: "Thank you! Your review has been submitted for moderation.",
     },
@@ -116,16 +115,16 @@ export async function PATCH(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  const db = getDb();
-  db.prepare(
-    "UPDATE reviews SET moderation_status = ?, flag_reason = COALESCE(?, flag_reason) WHERE id = ?"
-  ).run(
-    d.moderationStatus,
-    d.flagReason ? sanitizePlainText(d.flagReason) : null,
-    d.id
+  await dbRun(
+    "UPDATE reviews SET moderation_status = ?, flag_reason = COALESCE(?, flag_reason) WHERE id = ?",
+    [
+      d.moderationStatus,
+      d.flagReason ? sanitizePlainText(d.flagReason) : null,
+      d.id,
+    ]
   );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -136,5 +135,6 @@ export async function PATCH(req: NextRequest) {
     ipAddress: getClientIp(req),
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ ok: true }, { headers: guard.headers });
 }

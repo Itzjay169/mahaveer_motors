@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb } from "@/lib/db";
+import { dbAll, dbRun } from "@/lib/db";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { generateCode, getClientIp, jsonError, recordAuditLog, sanitizePlainText } from "@/lib/security";
 import { carExists } from "@/lib/refs";
@@ -9,17 +9,17 @@ export async function GET(req: NextRequest) {
   const guard = await requireAuth(req, { staffOnly: true, permission: ["payments:read", "payments:refund"] });
   if (guard instanceof NextResponse) return guard;
 
-  const db = getDb();
-  const transactions = db
-    .prepare(
-      `SELECT t.*, c.brand, c.model
-       FROM transactions t
-       LEFT JOIN cars c ON c.id = t.car_id
-       ORDER BY t.created_at DESC, t.id DESC`
-    )
-    .all();
+  const transactions = await dbAll(
+    `SELECT t.*, c.brand, c.model
+     FROM transactions t
+     LEFT JOIN cars c ON c.id = t.car_id
+     ORDER BY t.created_at DESC, t.id DESC`
+  );
 
-  return NextResponse.json({ transactions }, { headers: guard.headers });
+  return NextResponse.json(
+    { transactions },
+    { headers: { ...guard.headers, "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 const createTxnSchema = z.object({
@@ -39,26 +39,26 @@ export async function POST(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  if (d.carId && !carExists(d.carId)) {
+  if (d.carId && !(await carExists(d.carId))) {
     return jsonError("Vehicle not found", 404, guard.headers);
   }
 
-  const db = getDb();
   const txnCode = generateCode("TXN");
-  db.prepare(
+  await dbRun(
     `INSERT INTO transactions (txn_code, car_id, customer_name, amount, commission_amount, txn_type, payment_method, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')`
-  ).run(
-    txnCode,
-    d.carId ?? null,
-    sanitizePlainText(d.customerName),
-    d.amount,
-    d.commissionAmount,
-    d.txnType,
-    sanitizePlainText(d.paymentMethod)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')`,
+    [
+      txnCode,
+      d.carId ?? null,
+      sanitizePlainText(d.customerName),
+      d.amount,
+      d.commissionAmount,
+      d.txnType,
+      sanitizePlainText(d.paymentMethod),
+    ]
   );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -86,15 +86,17 @@ export async function PATCH(req: NextRequest) {
   if ("errorResponse" in parsed) return parsed.errorResponse;
   const d = parsed.data;
 
-  const db = getDb();
-  const updated = db.prepare("UPDATE transactions SET status = ?, refund_reason = COALESCE(?, refund_reason) WHERE id = ?").run(
-    d.status,
-    d.refundReason ? sanitizePlainText(d.refundReason) : null,
-    d.id
+  const updated = await dbRun(
+    "UPDATE transactions SET status = ?, refund_reason = COALESCE(?, refund_reason) WHERE id = ?",
+    [
+      d.status,
+      d.refundReason ? sanitizePlainText(d.refundReason) : null,
+      d.id,
+    ]
   );
   if (updated.changes === 0) return jsonError("Transaction not found", 404, guard.headers);
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,

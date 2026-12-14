@@ -3,8 +3,8 @@ import { StorefrontShell } from "@/components/StorefrontShell";
 
 export const dynamic = "force-dynamic";
 
-export default function PrivacyPage() {
-  const content = getPublicSiteContent();
+export default async function PrivacyPage() {
+  const content = await getPublicSiteContent();
   const company = content.settings.company_profile;
 
   return (

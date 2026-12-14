@@ -1,5 +1,7 @@
 "use client";
 
+import { notifyLiveChange } from "@/lib/live-sync";
+
 /** Result of an admin API call. `error` is the server's message when `ok` is false. */
 interface ApiResult {
   ok: boolean;
@@ -20,7 +22,10 @@ export async function callApi(url: string, method: string, body?: unknown): Prom
       headers: { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    if (res.ok) return { ok: true };
+    if (res.ok) {
+      notifyLiveChange();
+      return { ok: true };
+    }
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     return { ok: false, error: data.error || `Request failed (${res.status})` };
   } catch {

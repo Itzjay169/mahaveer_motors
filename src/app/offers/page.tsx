@@ -6,9 +6,8 @@ import { BadgePercent, Sparkles, Tag } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-export default function OffersPage() {
-  const content = getPublicSiteContent();
-  const cars = getPublicCars();
+export default async function OffersPage() {
+  const [content, cars] = await Promise.all([getPublicSiteContent(), getPublicCars()]);
   const discountedCars = cars.filter(
     (c) =>
       c.status === "published" &&

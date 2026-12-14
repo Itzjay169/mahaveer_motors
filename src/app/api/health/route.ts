@@ -1,12 +1,20 @@
 import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbGet, isPostgresEnabled } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  ensureSeeded();
-  const db = getDb();
-  const count = (
-    db.prepare("SELECT COUNT(*) AS count FROM cars").get() as { count: number }
-  ).count;
-  return NextResponse.json({ status: "ok", inventoryCount: count });
+  await ensureSeeded();
+  const row = await dbGet<{ count: number | string }>(
+    "SELECT COUNT(*) AS count FROM cars"
+  );
+  return NextResponse.json(
+    {
+      status: "ok",
+      database: isPostgresEnabled() ? "postgres" : "sqlite",
+      inventoryCount: Number(row?.count ?? 0),
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }

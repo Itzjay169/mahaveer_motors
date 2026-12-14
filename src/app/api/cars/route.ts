@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbAll, dbGet, dbInsert, type DbParam } from "@/lib/db";
 import { getSessionFromRequest, isStaffRole } from "@/lib/auth";
 import { parseValidatedBody, requireAuth } from "@/lib/api-guard";
 import { carUpsertSchema } from "@/lib/validation";
@@ -16,14 +17,13 @@ import { categoryExists, vendorExists } from "@/lib/refs";
 import { CarRow, formatCarDto } from "@/lib/cars";
 
 export async function GET(req: NextRequest) {
-  ensureSeeded();
-  const db = getDb();
+  await ensureSeeded();
   const sp = req.nextUrl.searchParams;
   const session = await getSessionFromRequest(req);
   const canSeeAll = Boolean(session && isStaffRole(session.role) && sp.get("includeAll") === "true");
 
   const conditions: string[] = [];
-  const params: (string | number)[] = [];
+  const params: DbParam[] = [];
 
   if (!canSeeAll) {
     conditions.push("c.status IN ('published', 'sold')");
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   if (q) {
     const like = `%${q}%`;
     conditions.push(
-      "(c.brand LIKE ? OR c.model LIKE ? OR c.variant LIKE ? OR c.exterior_color LIKE ? OR c.registration_number LIKE ?)"
+      "(LOWER(c.brand) LIKE LOWER(?) OR LOWER(c.model) LIKE LOWER(?) OR LOWER(c.variant) LIKE LOWER(?) OR LOWER(c.exterior_color) LIKE LOWER(?) OR LOWER(c.registration_number) LIKE LOWER(?))"
     );
     params.push(like, like, like, like, like);
   }
@@ -124,11 +124,14 @@ export async function GET(req: NextRequest) {
     ORDER BY ${orderBy}
   `;
 
-  const rows = db.prepare(sql).all(...params) as unknown as CarRow[];
-  return NextResponse.json({
-    cars: rows.map(formatCarDto),
-    total: rows.length,
-  });
+  const rows = await dbAll<CarRow>(sql, params);
+  return NextResponse.json(
+    {
+      cars: rows.map(formatCarDto),
+      total: rows.length,
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(req: NextRequest) {
@@ -143,33 +146,29 @@ export async function POST(req: NextRequest) {
     return jsonError("Discounted price must be lower than fixed price", 400, guard.headers);
   }
 
-  if (d.categoryId && !categoryExists(d.categoryId)) {
+  if (d.categoryId && !(await categoryExists(d.categoryId))) {
     return jsonError("Selected category no longer exists", 400, guard.headers);
   }
-  if (d.vendorId && !vendorExists(d.vendorId)) {
+  if (d.vendorId && !(await vendorExists(d.vendorId))) {
     return jsonError("Selected vendor no longer exists", 400, guard.headers);
   }
 
-  const db = getDb();
   const baseSlug = slugify(`${d.manufacturingYear}-${d.brand}-${d.model}-${d.variant}`) || "car";
   let slug = `${baseSlug}-${Date.now().toString(36).slice(-4)}`;
-  // slug is UNIQUE: never let a (very unlikely) collision turn into a 500
-  while (db.prepare("SELECT 1 FROM cars WHERE slug = ?").get(slug)) {
+  while (await dbGet("SELECT 1 FROM cars WHERE slug = ?", [slug])) {
     slug = `${baseSlug}-${Math.random().toString(36).slice(2, 7)}`;
   }
 
-  const result = db
-    .prepare(
-      `INSERT INTO cars (
-        slug, brand, model, variant, category_id, manufacturing_year,
-        engine_cc, cylinders, power, torque, fuel_type, mileage, transmission,
-        km_driven, ownership, exterior_color, interior_color, body_type, doors,
-        seating_capacity, registration_number, insurance_status, rc_status,
-        car_condition, service_history, fixed_price, discounted_price,
-        description_html, features_json, images_json, status, is_featured, vendor_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+  const createdId = await dbInsert(
+    `INSERT INTO cars (
+      slug, brand, model, variant, category_id, manufacturing_year,
+      engine_cc, cylinders, power, torque, fuel_type, mileage, transmission,
+      km_driven, ownership, exterior_color, interior_color, body_type, doors,
+      seating_capacity, registration_number, insurance_status, rc_status,
+      car_condition, service_history, fixed_price, discounted_price,
+      description_html, features_json, images_json, status, is_featured, vendor_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
       slug,
       sanitizePlainText(d.brand),
       sanitizePlainText(d.model),
@@ -202,17 +201,16 @@ export async function POST(req: NextRequest) {
       JSON.stringify(d.images),
       d.status,
       d.isFeatured ? 1 : 0,
-      d.vendorId ?? null
-    );
+      d.vendorId ?? null,
+    ]
+  );
 
-  const createdId = Number(result.lastInsertRowid);
-  const created = db
-    .prepare(
-      `SELECT c.*, cat.name AS category_name FROM cars c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.id = ?`
-    )
-    .get(createdId) as unknown as CarRow;
+  const created = (await dbGet<CarRow>(
+    `SELECT c.*, cat.name AS category_name FROM cars c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.id = ?`,
+    [createdId]
+  )) as CarRow;
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -223,6 +221,7 @@ export async function POST(req: NextRequest) {
     ipAddress: getClientIp(req),
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json(
     { car: formatCarDto(created) },
     { status: 201, headers: guard.headers }

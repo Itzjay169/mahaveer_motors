@@ -1,10 +1,9 @@
-import { getDb } from "./db";
+import { dbGet } from "./db";
 
-// Existence checks for ids that arrive from the client. Foreign keys are enforced by SQLite,
-// so inserting a row that points at a missing car/category/vendor used to surface as an
-// unhandled "FOREIGN KEY constraint failed" (HTTP 500). Callers use these to answer 400/404.
-function rowExists(table: "cars" | "categories" | "vendors", id: number): boolean {
-  return Boolean(getDb().prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id));
+// Existence checks for ids that arrive from the client so missing foreign keys
+// return clean 400/404 responses instead of constraint violation 500s.
+async function rowExists(table: "cars" | "categories" | "vendors", id: number): Promise<boolean> {
+  return Boolean(await dbGet(`SELECT 1 FROM ${table} WHERE id = ?`, [id]));
 }
 
 export const carExists = (id: number) => rowExists("cars", id);

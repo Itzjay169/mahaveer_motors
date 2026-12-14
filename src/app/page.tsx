@@ -3,9 +3,8 @@ import { HomeClient } from "@/components/HomeClient";
 
 export const dynamic = "force-dynamic";
 
-export default function HomePage() {
-  const content = getPublicSiteContent();
-  const cars = getPublicCars();
+export default async function HomePage() {
+  const [content, cars] = await Promise.all([getPublicSiteContent(), getPublicCars()]);
 
   return <HomeClient content={content} cars={cars} />;
 }

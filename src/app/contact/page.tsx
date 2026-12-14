@@ -3,7 +3,7 @@ import { ContactClient } from "@/components/ContactClient";
 
 export const dynamic = "force-dynamic";
 
-export default function ContactPage() {
-  const content = getPublicSiteContent();
+export default async function ContactPage() {
+  const content = await getPublicSiteContent();
   return <ContactClient content={content} />;
 }

@@ -11,6 +11,7 @@ import {
   Send,
 } from "lucide-react";
 import { SiteContentData } from "@/lib/types";
+import { notifyLiveChange } from "@/lib/live-sync";
 import { buildWhatsAppUrl, formatPhoneDisplay } from "@/lib/format";
 import { StorefrontShell } from "./StorefrontShell";
 
@@ -34,6 +35,7 @@ export function ContactClient({ content }: { content: SiteContentData }) {
     setStatusMsg(null);
 
     const report = (ok: boolean, text: string) => {
+      if (ok) notifyLiveChange();
       setStatusOk(ok);
       setStatusMsg(text);
     };

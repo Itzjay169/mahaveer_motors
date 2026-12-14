@@ -1,7 +1,9 @@
 "use client";
 
-import React from "react";
+import React, { useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { SiteContentData } from "@/lib/types";
+import { useLiveSync } from "@/lib/live-sync";
 import { SiteHeader } from "./SiteHeader";
 import { SiteFooter } from "./SiteFooter";
 import { FloatingWhatsApp } from "./FloatingWhatsApp";
@@ -22,6 +24,13 @@ export function StorefrontShell({
   showOfferPopup = false,
   showFooter = false,
 }: StorefrontShellProps) {
+  const router = useRouter();
+  const handleSync = useCallback(() => {
+    router.refresh();
+  }, [router]);
+
+  useLiveSync(handleSync, 15_000);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
       <SiteHeader content={content} />

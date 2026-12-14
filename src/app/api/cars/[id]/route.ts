@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { ensureSeeded } from "@/lib/seed";
-import { getDb } from "@/lib/db";
+import { dbAll, dbGet, dbRun } from "@/lib/db";
 import { getSessionFromRequest, isStaffRole } from "@/lib/auth";
 import { requireAuth } from "@/lib/api-guard";
 import { carUpsertSchema } from "@/lib/validation";
@@ -18,19 +19,17 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  ensureSeeded();
+  await ensureSeeded();
   const { id } = await context.params;
-  const db = getDb();
   const isNumeric = /^\d+$/.test(id);
 
-  const row = db
-    .prepare(
-      `SELECT c.*, cat.name AS category_name
-       FROM cars c
-       LEFT JOIN categories cat ON cat.id = c.category_id
-       WHERE ${isNumeric ? "c.id = ?" : "c.slug = ?"}`
-    )
-    .get(isNumeric ? Number(id) : id) as unknown as CarRow | undefined;
+  const row = await dbGet<CarRow>(
+    `SELECT c.*, cat.name AS category_name
+     FROM cars c
+     LEFT JOIN categories cat ON cat.id = c.category_id
+     WHERE ${isNumeric ? "c.id = ?" : "c.slug = ?"}`,
+    [isNumeric ? Number(id) : id]
+  );
 
   if (!row) {
     return jsonError("Vehicle not found", 404);
@@ -42,21 +41,23 @@ export async function GET(
     return jsonError("Vehicle not available", 404);
   }
 
-  db.prepare("UPDATE cars SET views_count = views_count + 1 WHERE id = ?").run(row.id);
+  await dbRun("UPDATE cars SET views_count = views_count + 1 WHERE id = ?", [row.id]);
 
-  const reviews = db
-    .prepare(
-      `SELECT id, author_name, rating, comment, created_at
-       FROM reviews
-       WHERE car_id = ? AND moderation_status = 'approved'
-       ORDER BY created_at DESC`
-    )
-    .all(row.id);
+  const reviews = await dbAll(
+    `SELECT id, author_name, rating, comment, created_at
+     FROM reviews
+     WHERE car_id = ? AND moderation_status = 'approved'
+     ORDER BY created_at DESC`,
+    [row.id]
+  );
 
-  return NextResponse.json({
-    car: formatCarDto(row),
-    reviews,
-  });
+  return NextResponse.json(
+    {
+      car: formatCarDto(row),
+      reviews,
+    },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function PATCH(
@@ -67,10 +68,11 @@ export async function PATCH(
   if (guard instanceof NextResponse) return guard;
 
   const { id } = await context.params;
-  const db = getDb();
-  const existing = db
-    .prepare("SELECT * FROM cars WHERE id = ? OR slug = ?")
-    .get(Number(id) || -1, id) as unknown as CarRow | undefined;
+  const numericId = /^\d+$/.test(id) ? Number(id) : -1;
+  const existing = await dbGet<CarRow>(
+    "SELECT * FROM cars WHERE id = ? OR slug = ?",
+    [numericId, id]
+  );
 
   if (!existing) {
     return jsonError("Vehicle not found", 404, guard.headers);
@@ -83,7 +85,6 @@ export async function PATCH(
     return jsonError("Invalid JSON", 400, guard.headers);
   }
 
-  // Fast action support: Publish/Unpublish, Mark Featured, Mark Sold, Save Draft
   if (
     Object.keys(rawBody).every((k) =>
       ["status", "isFeatured"].includes(k)
@@ -101,11 +102,12 @@ export async function PATCH(
           : 0
         : existing.is_featured;
 
-    db.prepare(
-      "UPDATE cars SET status = ?, is_featured = ?, updated_at = datetime('now') WHERE id = ?"
-    ).run(nextStatus, nextFeatured, existing.id);
+    await dbRun(
+      "UPDATE cars SET status = ?, is_featured = ?, updated_at = datetime('now') WHERE id = ?",
+      [nextStatus, nextFeatured, existing.id]
+    );
 
-    recordAuditLog({
+    await recordAuditLog({
       actorId: guard.user.id,
       actorEmail: guard.user.email,
       actorRole: guard.user.role,
@@ -116,11 +118,11 @@ export async function PATCH(
       ipAddress: getClientIp(req),
     });
 
-    const updated = db
-      .prepare(
-        "SELECT c.*, cat.name AS category_name FROM cars c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.id = ?"
-      )
-      .get(existing.id) as unknown as CarRow;
+    const updated = (await dbGet<CarRow>(
+      "SELECT c.*, cat.name AS category_name FROM cars c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.id = ?",
+      [existing.id]
+    )) as CarRow;
+    revalidatePath("/", "layout");
     return NextResponse.json({ car: formatCarDto(updated) }, { headers: guard.headers });
   }
 
@@ -130,18 +132,17 @@ export async function PATCH(
   }
   const d = parsed.data;
 
-  // Same rule as when creating a car (this check was missing on edit)
   if (d.discountedPrice && d.discountedPrice >= d.fixedPrice) {
     return jsonError("Discounted price must be lower than fixed price", 400, guard.headers);
   }
-  if (d.categoryId && !categoryExists(d.categoryId)) {
+  if (d.categoryId && !(await categoryExists(d.categoryId))) {
     return jsonError("Selected category no longer exists", 400, guard.headers);
   }
-  if (d.vendorId && !vendorExists(d.vendorId)) {
+  if (d.vendorId && !(await vendorExists(d.vendorId))) {
     return jsonError("Selected vendor no longer exists", 400, guard.headers);
   }
 
-  db.prepare(
+  await dbRun(
     `UPDATE cars SET
       brand = ?, model = ?, variant = ?, category_id = ?, manufacturing_year = ?,
       engine_cc = ?, cylinders = ?, power = ?, torque = ?, fuel_type = ?, mileage = ?,
@@ -150,44 +151,45 @@ export async function PATCH(
       insurance_status = ?, rc_status = ?, car_condition = ?, service_history = ?,
       fixed_price = ?, discounted_price = ?, description_html = ?, features_json = ?,
       images_json = ?, status = ?, is_featured = ?, vendor_id = ?, updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(
-    sanitizePlainText(d.brand),
-    sanitizePlainText(d.model),
-    sanitizePlainText(d.variant),
-    d.categoryId ?? null,
-    d.manufacturingYear,
-    d.engineCc,
-    d.cylinders,
-    sanitizePlainText(d.power),
-    sanitizePlainText(d.torque),
-    d.fuelType,
-    sanitizePlainText(d.mileage),
-    d.transmission,
-    d.kmDriven,
-    d.ownership,
-    sanitizePlainText(d.exteriorColor),
-    sanitizePlainText(d.interiorColor),
-    sanitizePlainText(d.bodyType),
-    d.doors,
-    d.seatingCapacity,
-    sanitizePlainText(d.registrationNumber.toUpperCase()),
-    sanitizePlainText(d.insuranceStatus),
-    sanitizePlainText(d.rcStatus),
-    sanitizePlainText(d.carCondition),
-    sanitizePlainText(d.serviceHistory),
-    d.fixedPrice,
-    d.discountedPrice && d.discountedPrice > 0 ? d.discountedPrice : null,
-    sanitizeRichHtml(d.descriptionHtml),
-    JSON.stringify(d.features.map(sanitizePlainText)),
-    JSON.stringify(d.images),
-    d.status,
-    d.isFeatured ? 1 : 0,
-    d.vendorId ?? null,
-    existing.id
+     WHERE id = ?`,
+    [
+      sanitizePlainText(d.brand),
+      sanitizePlainText(d.model),
+      sanitizePlainText(d.variant),
+      d.categoryId ?? null,
+      d.manufacturingYear,
+      d.engineCc,
+      d.cylinders,
+      sanitizePlainText(d.power),
+      sanitizePlainText(d.torque),
+      d.fuelType,
+      sanitizePlainText(d.mileage),
+      d.transmission,
+      d.kmDriven,
+      d.ownership,
+      sanitizePlainText(d.exteriorColor),
+      sanitizePlainText(d.interiorColor),
+      sanitizePlainText(d.bodyType),
+      d.doors,
+      d.seatingCapacity,
+      sanitizePlainText(d.registrationNumber.toUpperCase()),
+      sanitizePlainText(d.insuranceStatus),
+      sanitizePlainText(d.rcStatus),
+      sanitizePlainText(d.carCondition),
+      sanitizePlainText(d.serviceHistory),
+      d.fixedPrice,
+      d.discountedPrice && d.discountedPrice > 0 ? d.discountedPrice : null,
+      sanitizeRichHtml(d.descriptionHtml),
+      JSON.stringify(d.features.map(sanitizePlainText)),
+      JSON.stringify(d.images),
+      d.status,
+      d.isFeatured ? 1 : 0,
+      d.vendorId ?? null,
+      existing.id,
+    ]
   );
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -198,11 +200,11 @@ export async function PATCH(
     ipAddress: getClientIp(req),
   });
 
-  const updated = db
-    .prepare(
-      "SELECT c.*, cat.name AS category_name FROM cars c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.id = ?"
-    )
-    .get(existing.id) as unknown as CarRow;
+  const updated = (await dbGet<CarRow>(
+    "SELECT c.*, cat.name AS category_name FROM cars c LEFT JOIN categories cat ON cat.id = c.category_id WHERE c.id = ?",
+    [existing.id]
+  )) as CarRow;
+  revalidatePath("/", "layout");
   return NextResponse.json({ car: formatCarDto(updated) }, { headers: guard.headers });
 }
 
@@ -214,18 +216,19 @@ export async function DELETE(
   if (guard instanceof NextResponse) return guard;
 
   const { id } = await context.params;
-  const db = getDb();
-  const existing = db
-    .prepare("SELECT id, brand, model FROM cars WHERE id = ?")
-    .get(Number(id) || -1) as { id: number; brand: string; model: string } | undefined;
+  const numericId = /^\d+$/.test(id) ? Number(id) : -1;
+  const existing = await dbGet<{ id: number; brand: string; model: string }>(
+    "SELECT id, brand, model FROM cars WHERE id = ?",
+    [numericId]
+  );
 
   if (!existing) {
     return jsonError("Vehicle not found", 404, guard.headers);
   }
 
-  db.prepare("DELETE FROM cars WHERE id = ?").run(existing.id);
+  await dbRun("DELETE FROM cars WHERE id = ?", [existing.id]);
 
-  recordAuditLog({
+  await recordAuditLog({
     actorId: guard.user.id,
     actorEmail: guard.user.email,
     actorRole: guard.user.role,
@@ -236,5 +239,6 @@ export async function DELETE(
     ipAddress: getClientIp(req),
   });
 
+  revalidatePath("/", "layout");
   return NextResponse.json({ ok: true }, { headers: guard.headers });
 }

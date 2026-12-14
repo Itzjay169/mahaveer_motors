@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
-import { getDb } from "./db";
+import { getDb, isServerlessEphemeralDb } from "./db";
 
 export const SESSION_COOKIE_NAME = "mm_session";
 
@@ -94,6 +94,8 @@ async function resolveToken(token: string | undefined): Promise<AuthSessionUser 
     const verified = await jwtVerify(token, getJwtSecretBytes());
     const sub = verified.payload.sub;
     const jti = String(verified.payload.jti ?? "");
+    const jwtEmail = String(verified.payload.email ?? "").trim().toLowerCase();
+    const jwtRole = String(verified.payload.role ?? "");
     if (!sub || !jti) return null;
 
     const db = getDb();
@@ -119,7 +121,41 @@ async function resolveToken(token: string | undefined): Promise<AuthSessionUser 
         }
       | undefined;
 
-    if (!sessionRow) return null;
+    if (!sessionRow) {
+      // On serverless hosts (e.g. Vercel /tmp), route handlers run in separate lambdas with
+      // unshared /tmp SQLite files. Fall back to verifying the signed JWT against seeded users.
+      if (!isServerlessEphemeralDb() || !jwtEmail || !jwtRole) return null;
+      const userRow = db
+        .prepare(
+          `SELECT id, name, email, phone, role, status, is_verified
+           FROM users
+           WHERE LOWER(email) = ? AND role = ?`
+        )
+        .get(jwtEmail, jwtRole) as
+        | {
+            id: number;
+            name: string;
+            email: string;
+            phone: string;
+            role: string;
+            status: string;
+            is_verified: number;
+          }
+        | undefined;
+      if (!userRow || userRow.status !== "active") return null;
+      return {
+        id: userRow.id,
+        name: userRow.name,
+        email: userRow.email,
+        phone: userRow.phone,
+        role: userRow.role,
+        status: userRow.status,
+        isVerified: userRow.is_verified === 1,
+        permissions: getRolePermissions(userRow.role),
+        jti,
+      };
+    }
+
     if (sessionRow.revoked === 1) return null;
     if (new Date(sessionRow.expires_at).getTime() <= Date.now()) return null;
     if (sessionRow.status !== "active") return null;

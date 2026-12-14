@@ -11,6 +11,7 @@ import {
   checkRateLimit,
   getClientIp,
   isAllowedOrigin,
+  isHttpsRequest,
   jsonError,
   parseDeviceName,
   recordAuditLog,
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
   const body = await parseValidatedBody(req, loginSchema);
   if ("errorResponse" in body) return body.errorResponse;
 
-  const email = body.data.email.toLowerCase();
+  const email = body.data.email.trim().toLowerCase();
   const db = getDb();
   const user = db
     .prepare(
@@ -107,6 +108,21 @@ export async function POST(req: NextRequest) {
   }
 
   const jti = crypto.randomUUID();
+  let token: string;
+  try {
+    token = await signSessionToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      jti,
+    });
+  } catch (err) {
+    return jsonError(
+      err instanceof Error ? err.message : "Authentication configuration error.",
+      500
+    );
+  }
+
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   const ua = req.headers.get("user-agent") || "";
   const deviceName = parseDeviceName(ua);
@@ -119,13 +135,6 @@ export async function POST(req: NextRequest) {
     `INSERT INTO sessions (user_id, token_jti, device_name, user_agent, ip_address, expires_at)
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(user.id, jti, deviceName, ua.slice(0, 240), ip, expiresAt);
-
-  const token = await signSessionToken({
-    userId: user.id,
-    email: user.email,
-    role: user.role,
-    jti,
-  });
 
   recordAuditLog({
     actorId: user.id,
@@ -152,7 +161,7 @@ export async function POST(req: NextRequest) {
   res.cookies.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(req),
     path: "/",
     maxAge: 7 * 24 * 60 * 60,
   });

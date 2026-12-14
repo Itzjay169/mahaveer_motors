@@ -71,17 +71,24 @@ function getAllowedOrigins(): string[] {
     .filter(Boolean);
 }
 
+export function isHttpsRequest(req: NextRequest): boolean {
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  if (proto) return proto === "https";
+  return req.nextUrl.protocol === "https:";
+}
+
 export function isAllowedOrigin(req: NextRequest): boolean {
   const origin = req.headers.get("origin");
   if (!origin) return true; // Same-origin SSR / server requests without Origin header
-  const host = req.headers.get("host");
-  if (host) {
-    try {
-      const originHost = new URL(origin).host;
-      if (originHost === host) return true;
-    } catch {
-      return false;
+  try {
+    const originHost = new URL(origin).host;
+    const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const host = req.headers.get("host");
+    if (originHost === host || originHost === forwardedHost || originHost === req.nextUrl.host) {
+      return true;
     }
+  } catch {
+    return false;
   }
   return getAllowedOrigins().includes(origin);
 }

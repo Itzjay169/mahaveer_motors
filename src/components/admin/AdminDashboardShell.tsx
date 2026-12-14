@@ -20,6 +20,8 @@ import {
 } from "lucide-react";
 import { Drawer, DrawerHeader } from "@astryxdesign/core/Drawer";
 import { Layout, LayoutContent, LayoutFooter } from "@astryxdesign/core/Layout";
+import { Theme } from "@astryxdesign/core/theme";
+import { neutralTheme } from "@astryxdesign/theme-neutral/built";
 import { CarItem, SiteContentData } from "@/lib/types";
 import { OverviewData, OverviewTab } from "./OverviewTab";
 import { CarsManagerTab } from "./CarsManagerTab";
@@ -356,53 +358,53 @@ export function AdminDashboardShell({ user }: { user: AdminUser }) {
         </main>
       </div>
 
-      {/* Mobile Drawer (Astryx top-layer <dialog>) */}
-      <Drawer
-        isOpen={mobileNavOpen}
-        onOpenChange={setMobileNavOpen}
-        side="start"
-        width={300}
-        data-theme="dark"
-        style={{ colorScheme: "dark" }}
-        label="Admin Navigation Menu"
-        className="lg:hidden bg-[#06183D] text-white"
-      >
-        <Layout
-          header={
-            <DrawerHeader
-              title="Admin Menu"
-              subtitle={user.name}
-              onOpenChange={setMobileNavOpen}
-              className="bg-[#06183D] text-white border-b border-white/10"
-            />
-          }
-          content={
-            <LayoutContent padding={0} className="bg-[#06183D]">
-              {renderSidebar()}
-            </LayoutContent>
-          }
-          footer={
-            <LayoutFooter padding={3} className="bg-[#06183D] border-t border-white/10">
-              <div className="flex gap-2 w-full text-xs">
-                <Link
-                  href="/"
-                  onClick={() => setMobileNavOpen(false)}
-                  className="flex-1 min-h-[40px] rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center gap-1 font-bold"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" /> Storefront
-                </Link>
-                <button
-                  type="button"
-                  onClick={signOut}
-                  className="min-h-[40px] px-3 rounded-lg bg-red-600/90 hover:bg-red-600 text-white flex items-center gap-1 font-bold"
-                >
-                  <LogOut className="w-3.5 h-3.5" /> Exit
-                </button>
-              </div>
-            </LayoutFooter>
-          }
-        />
-      </Drawer>
+      {/* Mobile Drawer (Astryx top-layer <dialog> wrapped in dark Theme for crisp contrast) */}
+      <Theme theme={neutralTheme} mode="dark">
+        <Drawer
+          isOpen={mobileNavOpen}
+          onOpenChange={setMobileNavOpen}
+          side="start"
+          width={300}
+          label="Admin Navigation Menu"
+          className="lg:hidden bg-[#06183D] text-white"
+        >
+          <Layout
+            header={
+              <DrawerHeader
+                title="Admin Menu"
+                subtitle={user.name}
+                onOpenChange={setMobileNavOpen}
+                className="bg-[#06183D] text-white border-b border-white/10"
+              />
+            }
+            content={
+              <LayoutContent padding={0} className="bg-[#06183D]">
+                {renderSidebar()}
+              </LayoutContent>
+            }
+            footer={
+              <LayoutFooter padding={3} className="bg-[#06183D] border-t border-white/10">
+                <div className="flex gap-2 w-full text-xs">
+                  <Link
+                    href="/"
+                    onClick={() => setMobileNavOpen(false)}
+                    className="flex-1 min-h-[40px] rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center gap-1 font-bold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> Storefront
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    className="min-h-[40px] px-3 rounded-lg bg-red-600/90 hover:bg-red-600 text-white flex items-center gap-1 font-bold"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Exit
+                  </button>
+                </div>
+              </LayoutFooter>
+            }
+          />
+        </Drawer>
+      </Theme>
     </div>
   );
 }

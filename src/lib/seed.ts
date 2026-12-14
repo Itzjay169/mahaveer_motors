@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { getDb } from "./db";
-import { hashPassword } from "./auth";
+import { hashPassword, verifyPassword } from "./auth";
 import { todayIso } from "./format";
 import { decodeLegacyEntities } from "./security";
 
@@ -27,6 +27,53 @@ function writeMeta(db: DatabaseSync, key: string, value: string): void {
  * rows back after a restart.) Runs in one transaction so concurrent workers cannot
  * seed twice.
  */
+function syncBootstrapAdmin(db: DatabaseSync): void {
+  const envEmail = process.env.ADMIN_BOOTSTRAP_EMAIL?.trim().toLowerCase();
+  const envPass = process.env.ADMIN_BOOTSTRAP_PASSWORD?.trim();
+  if (!envEmail || !envPass) return;
+
+  const sig = crypto.createHash("sha256").update(`${envEmail}\0${envPass}`).digest("hex");
+  const prevSig = readMeta(db, "bootstrap_admin_sig");
+  if (prevSig === sig) return;
+
+  const byEmail = db
+    .prepare("SELECT id, password_hash FROM users WHERE LOWER(email) = ?")
+    .get(envEmail) as { id: number; password_hash: string } | undefined;
+
+  if (!prevSig && byEmail && verifyPassword(envPass, byEmail.password_hash)) {
+    writeMeta(db, "bootstrap_admin_sig", sig);
+    return;
+  }
+
+  const nextHash = hashPassword(envPass);
+  if (byEmail) {
+    db.prepare(
+      `UPDATE users
+       SET email = ?, password_hash = ?, role = 'super_admin', status = 'active',
+           is_verified = 1, failed_login_attempts = 0, locked_until = NULL
+       WHERE id = ?`
+    ).run(envEmail, nextHash, byEmail.id);
+  } else {
+    const primaryAdmin = db
+      .prepare("SELECT id FROM users WHERE role = 'super_admin' ORDER BY id ASC LIMIT 1")
+      .get() as { id: number } | undefined;
+    if (primaryAdmin) {
+      db.prepare(
+        `UPDATE users
+         SET email = ?, password_hash = ?, status = 'active', is_verified = 1,
+             failed_login_attempts = 0, locked_until = NULL
+         WHERE id = ?`
+      ).run(envEmail, nextHash, primaryAdmin.id);
+    } else {
+      db.prepare(
+        `INSERT INTO users (name, email, phone, password_hash, role, status, is_verified, consent_dpdp, consent_analytics, consent_timestamp)
+         VALUES ('Jilu Prusty (Proprietor)', ?, '7751899701', ?, 'super_admin', 'active', 1, 1, 1, datetime('now'))`
+      ).run(envEmail, nextHash);
+    }
+  }
+  writeMeta(db, "bootstrap_admin_sig", sig);
+}
+
 export function ensureSeeded(): void {
   if (globalSeedState.__mahaveerSeedDone) return;
   const db = getDb();
@@ -36,6 +83,7 @@ export function ensureSeeded(): void {
       seedDefaults(db);
       writeMeta(db, "seed_v1", new Date().toISOString());
     }
+    syncBootstrapAdmin(db);
     migrateLegacyEscapedText(db);
     db.exec("COMMIT");
   } catch (error) {
@@ -206,10 +254,14 @@ function seedDefaults(db: DatabaseSync): void {
   ).count;
 
   if (userCount === 0) {
-    const adminEmail =
-      process.env.ADMIN_BOOTSTRAP_EMAIL || "admin@mahaveermotorspandrabbsr.com";
+    const adminEmail = (
+      process.env.ADMIN_BOOTSTRAP_EMAIL || "admin@mahaveermotorspandrabbsr.com"
+    )
+      .trim()
+      .toLowerCase();
     const adminPass =
-      process.env.ADMIN_BOOTSTRAP_PASSWORD || crypto.randomBytes(16).toString("hex");
+      process.env.ADMIN_BOOTSTRAP_PASSWORD?.trim() ||
+      crypto.randomBytes(16).toString("hex");
 
     const insertUser = db.prepare(`
       INSERT INTO users (name, email, phone, password_hash, role, status, is_verified, consent_dpdp, consent_analytics, consent_timestamp)

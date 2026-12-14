@@ -6,6 +6,7 @@ import path from "node:path";
 const globalForDb = globalThis as unknown as {
   __mahaveerDb?: DatabaseSync;
   __mahaveerUploadDir?: string;
+  __mahaveerIsEphemeralDb?: boolean;
 };
 
 function resolveStorageTarget(
@@ -57,8 +58,20 @@ function getDbPath(): string {
     ["mahaveer-motors.db"]
   );
   const writableDir = ensureWritableDir(path.dirname(preferred), path.dirname(fallback));
-  const fileName = path.basename(writableDir === path.dirname(preferred) ? preferred : fallback);
-  return path.join(/*turbopackIgnore: true*/ writableDir, fileName);
+  const usedFallback = writableDir !== path.dirname(preferred);
+  const fileName = path.basename(usedFallback ? fallback : preferred);
+  const resolved = path.join(/*turbopackIgnore: true*/ writableDir, fileName);
+  const isServerless = Boolean(
+    process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+  const tmpPrefix = path.join(/*turbopackIgnore: true*/ os.tmpdir(), "mahaveer-motors");
+  globalForDb.__mahaveerIsEphemeralDb = isServerless && resolved.startsWith(tmpPrefix);
+  return resolved;
+}
+
+export function isServerlessEphemeralDb(): boolean {
+  getDb();
+  return Boolean(globalForDb.__mahaveerIsEphemeralDb);
 }
 
 export function getUploadDir(): string {

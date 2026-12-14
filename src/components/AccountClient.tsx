@@ -96,17 +96,17 @@ export function AccountClient({ content }: { content: SiteContentData }) {
     const url = authTab === "login" ? "/api/auth/login" : "/api/auth/register";
     const payload =
       authTab === "login"
-        ? { email, password }
-        : { name, email, phone, password, consentDpdp, consentAnalytics };
+        ? { email: email.trim(), password }
+        : { name, email: email.trim(), phone, password, consentDpdp, consentAnalytics };
 
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setAuthError(data.error || "Authentication failed");
+      setAuthError(data.error || `Authentication failed (HTTP ${res.status}).`);
       return;
     }
     setPassword("");
